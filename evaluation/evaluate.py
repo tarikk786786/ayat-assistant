@@ -227,7 +227,7 @@ def main():
         print(f"COMPARE: baseline={base['overall_score']} -> latest={summary['overall_score']} (delta={summary['overall_score'] - base['overall_score']:+.2f})")
 
     if args.dashboard or args.all:
-        from dashboard.build_dashboard import build_html_dashboard
+        from evaluation.dashboard.build_dashboard import build_html_dashboard
         p = build_html_dashboard(RESULTS_JSON, DASH_HTML)
         print(f"DASHBOARD: {p}")
 
