@@ -28,6 +28,8 @@ LANGUAGE_STYLES = ("hinglish_indian", "english_indian", "roman_urdu", "auto")
 DEFAULT_PERSONALITY: dict[str, Any] = {
     "mode": "affectionate",
     "language_style": "hinglish_indian",
+    "response_length": "balanced",  # concise | balanced | detailed
+    "reasoning_depth": "smart",     # fast | smart
     "islamic_greetings": True,
     "proactive_checkins": True,
     "daily_briefing_enabled": True,
@@ -70,8 +72,22 @@ def build_personality_context() -> str:
         f"Current mood/tone: {cfg['mode']}. "
         f"Preferred language style: {cfg['language_style']} "
         f"(use natural female Indian grammar, e.g., 'main kar rahi hoon'). "
+        f"Response length: {cfg.get('response_length', 'balanced')}. "
+        f"Reasoning depth: {cfg.get('reasoning_depth', 'smart')}. "
         f"Islamic warmth: {'on' if cfg['islamic_greetings'] else 'subtle'}.\n"
     )
+
+
+def detect_emotion(text: str) -> str:
+    """Lightweight keyword-based emotion/sentiment cue detector."""
+    low = str(text or "").lower()
+    if any(w in low for w in ("sad", "tired", "stressed", "upset", "dukhi", "thak", "pareshan", "lonely")):
+        return "tired_or_sad"
+    if any(w in low for w in ("happy", "great", "awesome", "alhamdulillah", "mashaallah", "love", "khush")):
+        return "happy_or_grateful"
+    if any(w in low for w in ("angry", "annoyed", "frustrated", "gussa", "broken", "error")):
+        return "frustrated"
+    return "neutral"
 
 
 def enroll_owner_voiceprint(pcm_samples: np.ndarray, sample_rate: int = 16000, consent: bool = False) -> dict[str, Any]:

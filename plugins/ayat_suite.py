@@ -24,7 +24,10 @@ PLUGIN = {
         "'ooda_check' (run OODA self-improvement check), "
         "'start_call' / 'hangup_call' / 'call_history' (two-way calling control), "
         "'social_monitor' (public Mastodon hashtag trends), "
-        "'list_mcp' (registered MCP servers)."
+        "'list_mcp' (registered MCP servers), "
+        "'analyze_data' (numeric stats/anomalies/forecast or CSV path), "
+        "'forget_memory' (selective memory deletion by key), "
+        "'record_feedback' (save user feedback for adaptive learning)."
     ),
     "parameters": {
         "type": "OBJECT",
@@ -135,6 +138,30 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         if action == "list_mcp":
             from core.mcp_registry import list_servers, sdk_available
             return json.dumps({"sdk_installed": sdk_available(), "servers": list_servers()}, ensure_ascii=False)
+
+        if action == "analyze_data":
+            from core.data_analytics import analyze_csv_file, analyze_numbers
+            if query.endswith(".csv"):
+                return json.dumps(analyze_csv_file(query), ensure_ascii=False)
+            nums = [float(x.strip()) for x in query.split(",") if x.strip()]
+            return json.dumps(analyze_numbers(nums), ensure_ascii=False)
+
+        if action == "forget_memory":
+            from memory.memory_manager import load_memory, save_memory
+            mem = load_memory()
+            removed = 0
+            for cat in list(mem.keys()):
+                if isinstance(mem[cat], dict) and query in mem[cat]:
+                    mem[cat].pop(query, None)
+                    removed += 1
+            save_memory(mem)
+            return json.dumps({"ok": True, "removed": removed, "key": query})
+
+        if action == "record_feedback":
+            from memory.memory_manager import update_memory
+            import time as _t
+            update_memory("feedback", f"fb_{int(_t.time())}", query)
+            return json.dumps({"ok": True, "saved_feedback": query})
 
         return f"Unknown ayat_suite action '{action}'."
     except Exception as e:
