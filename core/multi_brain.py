@@ -17,6 +17,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -29,6 +30,27 @@ from core.voice_guard import build_personality_context
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATS_FILE = BASE_DIR / "config" / "brain_stats.json"
+ENV_FILE = BASE_DIR / ".env"
+
+
+def _load_dotenv_once() -> None:
+    """Load key=value pairs from gitignored .env into os.environ (setdefault)."""
+    if not ENV_FILE.exists():
+        return
+    try:
+        for line in ENV_FILE.read_text(encoding="utf-8", errors="replace").splitlines():
+            s = line.strip()
+            if not s or s.startswith("#") or "=" not in s:
+                continue
+            k, v = s.split("=", 1)
+            k, v = k.strip(), v.strip()
+            if k and v:
+                os.environ.setdefault(k, v)
+    except Exception:
+        pass
+
+
+_load_dotenv_once()
 
 _lock = threading.RLock()
 _cooldowns: dict[str, float] = {}
@@ -89,7 +111,7 @@ PROVIDERS: dict[str, dict[str, Any]] = {
     },
     "huggingface": {
         "label": "Hugging Face Inference",
-        "env_keys": ("HF_TOKENS", "HF_TOKEN", "HUGGINGFACE_API_KEY"),
+        "env_keys": ("HF_TOKENS", "HF_TOKEN", "HUGGINGFACE_TOKEN", "HUGGINGFACE_API_KEY"),
         "base_url": "https://router.huggingface.co/v1",
         "default_model": "Qwen/Qwen2.5-72B-Instruct",
         "free_or_local": True,
@@ -125,12 +147,13 @@ TASK_ROUTING: dict[str, tuple[str, ...]] = {
 
 
 def _get_keys(provider_id: str) -> list[str]:
+    _load_dotenv_once()
     meta = PROVIDERS.get(provider_id) or {}
     keys: list[str] = []
     for env_name in meta.get("env_keys", ()):
         raw = os.environ.get(env_name, "").strip()
         if raw:
-            for part in raw.split(","):
+            for part in re.split(r"[\s,]+", raw):
                 p = part.strip()
                 if len(p) > 8 and p not in keys:
                     keys.append(p)

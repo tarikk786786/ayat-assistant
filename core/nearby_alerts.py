@@ -5,6 +5,7 @@ and official advisory discovery with permission gating, deduplication, and quiet
 from __future__ import annotations
 
 import json
+import re
 import time
 import urllib.parse
 import urllib.request
@@ -117,68 +118,91 @@ def check_nearby_status(city: str | None = None) -> dict[str, Any]:
     }
 
 
+def detect_current_city_if_permitted() -> str | None:
+    """Detect approximate city only when location_monitoring_enabled is permitted."""
+    if not is_permitted("location_monitoring_enabled"):
+        return None
+    try:
+        req = urllib.request.Request("https://ipapi.co/json/", headers={"User-Agent": "AYAT-Nearby/1.0"})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        city = str(data.get("city") or "").strip()
+        return city or None
+    except Exception:
+        return None
+
+
+_CLICKBAIT_RE = re.compile(r"(sponsored|advertisement|promo code|buy now|shocking|you won't believe)", re.I)
+_URGENT_RE = re.compile(r"(alert|warning|breaking|urgent|emergency|traffic|flood|storm|rain|cyclone|strike|advisory|closed)", re.I)
+
+
 def fetch_nearby_news_and_alerts(city: str | None = None, limit: int = 5) -> dict[str, Any]:
-    """Aggregate selected-city weather, Google News RSS, and public YouTube/Instagram
-    discovery (when available) for the AYAT News & Alerts panel."""
+    """Location-aware smart feed: weather warnings, breaking/urgent local news,
+    and public YouTube/Facebook/Instagram updates. Deduplicates, filters clickbait,
+    and hides empty sections automatically."""
     from core.discovery_engine import fetch_rss_feed, search_web_ddg
     from core.security_hub import wrap_untrusted
 
     cfg = get_alerts_config()
-    target = (city or cfg.get("city") or "Kolkata").strip()
+    target = (city or detect_current_city_if_permitted() or cfg.get("city") or "Kolkata").strip()
     weather = fetch_city_weather(target)
 
-    # 1. Local News via Google News RSS (no API key required)
-    q_enc = urllib.parse.quote_plus(f"{target} news")
+    # 1. Local & Breaking News via Google News RSS
+    q_enc = urllib.parse.quote_plus(f"{target} breaking OR alert OR traffic OR news")
     rss_url = f"https://news.google.com/rss/search?q={q_enc}&hl=en-IN&gl=IN&ceid=IN:en"
-    news_res = fetch_rss_feed(rss_url, limit=limit)
-    headlines = news_res.get("entries") or []
+    news_res = fetch_rss_feed(rss_url, limit=limit + 4)
+    raw_headlines = news_res.get("entries") or []
 
-    # 2. Optional YouTube / Instagram public discovery via ddgs (if installed)
-    yt_res = search_web_ddg(f"site:youtube.com {target} latest news", limit=3)
-    ig_res = search_web_ddg(f"site:instagram.com {target} updates", limit=2)
+    seen_titles: set[str] = set()
+    headlines: list[dict[str, str]] = []
+    for h in raw_headlines:
+        t = (h.get("title") or "").strip()
+        key = re.sub(r"[^\w]", "", t.lower())[:48]
+        if not t or key in seen_titles or _CLICKBAIT_RE.search(t):
+            continue
+        seen_titles.add(key)
+        h["urgent"] = bool(_URGENT_RE.search(t))
+        headlines.append(h)
+    headlines.sort(key=lambda x: (not x.get("urgent", False)))
+    headlines = headlines[:limit]
 
-    lines = [f"📍 LOCATION: {target}"]
+    # 2. Public YouTube / Facebook / Instagram updates (only shown if non-empty)
+    yt_items = (search_web_ddg(f"site:youtube.com {target} breaking news", limit=3).get("results") or [])
+    ig_items = (search_web_ddg(f"site:instagram.com {target} alert OR news", limit=2).get("results") or [])
+    fb_items = (search_web_ddg(f"site:facebook.com {target} traffic OR alert", limit=2).get("results") or [])
+
+    sections: list[str] = [f"📍 {target.upper()} · {time.strftime('%I:%M %p').lstrip('0')}"]
+
     if weather.get("ok"):
-        lines.append(
+        rain = weather.get("rain_prob_pct")
+        warn = " ⚠ HIGH RAIN/STORM RISK" if isinstance(rain, (int, float)) and rain >= 60 else ""
+        sections.append(
             f"🌦 WEATHER: {weather.get('temp_c')}°C (feels {weather.get('feels_like_c')}°C), "
-            f"Humidity {weather.get('humidity_pct')}%, Rain prob {weather.get('rain_prob_pct')}%"
+            f"Humidity {weather.get('humidity_pct')}%, Rain {rain}%{warn}"
         )
-    else:
-        lines.append(f"🌦 WEATHER: Unavailable ({weather.get('error', 'offline')})")
 
-    lines.append("")
-    lines.append("📰 LOCAL NEWS (Google News RSS):")
     if headlines:
+        block = ["📰 BREAKING & LOCAL NEWS:"]
         for idx, h in enumerate(headlines, 1):
-            lines.append(f"  {idx}. {h.get('title', '')}\n     {h.get('link', '')}")
-    else:
-        lines.append(f"  Unavailable ({news_res.get('error', 'no items')})")
+            tag = "[URGENT] " if h.get("urgent") else ""
+            block.append(f"  {idx}. {tag}{h.get('title', '')}\n     {h.get('link', '')}")
+        sections.append("\n".join(block))
 
-    yt_items = yt_res.get("results") or []
-    lines.append("")
-    lines.append("▶ YOUTUBE LOCAL UPDATES:")
     if yt_items:
-        for it in yt_items:
-            lines.append(f"  • {it.get('title', '')} — {it.get('url', '')}")
-    else:
-        lines.append(f"  {yt_res.get('error', 'No public YouTube results found.')}")
-
-    ig_items = ig_res.get("results") or []
-    lines.append("")
-    lines.append("📸 INSTAGRAM PUBLIC DISCOVERY:")
+        sections.append("▶ YOUTUBE:\n" + "\n".join(f"  • {it.get('title','')} — {it.get('url','')}" for it in yt_items))
+    if fb_items:
+        sections.append("📘 FACEBOOK:\n" + "\n".join(f"  • {it.get('title','')} — {it.get('url','')}" for it in fb_items))
     if ig_items:
-        for it in ig_items:
-            lines.append(f"  • {it.get('title', '')} — {it.get('url', '')}")
-    else:
-        lines.append("  Instagram Graph API not configured; public search unavailable without ddgs/token.")
+        sections.append("📸 INSTAGRAM:\n" + "\n".join(f"  • {it.get('title','')} — {it.get('url','')}" for it in ig_items))
 
-    digest = "\n".join(lines)
+    digest = "\n\n".join(sections)
     return {
         "ok": True,
         "city": target,
         "weather": weather,
         "headlines": headlines,
         "youtube": yt_items,
+        "facebook": fb_items,
         "instagram": ig_items,
         "digest": digest,
         "wrapped": wrap_untrusted("nearby_news_digest", digest),

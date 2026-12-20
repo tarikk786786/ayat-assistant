@@ -1282,8 +1282,10 @@ class MainWindow(QMainWindow):
         return w
 
     def _tick_clock(self):
-        self._clock_lbl.setText(time.strftime("%H:%M:%S"))
-        self._date_lbl.setText(time.strftime("%a %d %b %Y"))
+        self._clock_lbl.setText(time.strftime("%I:%M:%S %p").lstrip("0"))
+        tz = time.strftime("%Z").strip()
+        date_s = time.strftime("%a %d %b %Y")
+        self._date_lbl.setText(f"{date_s} · {tz}" if tz and len(tz) <= 6 else date_s)
 
     @staticmethod
     def _subtitle(display: str) -> str:
