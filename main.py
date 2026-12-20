@@ -2649,13 +2649,7 @@ class JarvisLive:
                 if self.session:
                     # A remote command is deliberate control and the phone user
                     # has no desktop WAKE button — so it wakes JARVIS if asleep.
-                    try:
-                from core.security_hub import is_permitted
-                if not is_permitted("mic_enabled"):
-                    return
-            except Exception:
-                pass
-            if self._wake_enabled and not self._awake:
+                    if self._wake_enabled and not self._awake:
                         self.wake(reason="remote command")
                     await self.session.send_client_content(
                         turns={"role": "user", "parts": [{"text": text}]},
