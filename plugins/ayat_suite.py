@@ -202,6 +202,10 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             from core.dev_integrations import vercel_list_projects
             return json.dumps(vercel_list_projects(), ensure_ascii=False)[:1200]
 
+        if action == "discover_upgrades":
+            from core.continuous_discovery import run_discovery_sweep
+            return json.dumps(run_discovery_sweep(force=True), ensure_ascii=False)[:1200]
+
         return f"Unknown ayat_suite action '{action}'."
     except Exception as e:
         return f"ayat_suite error: {e}"

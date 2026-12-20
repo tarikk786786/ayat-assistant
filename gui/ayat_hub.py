@@ -153,13 +153,16 @@ class AyatControlCenter(QWidget):
         self._stack.addWidget(p)
 
         # 2. Voice & Communication
-        p, l = self._page("Voice & Communication")
+        p, l = self._page("Voice & Communication (Gemini Live + Kokoro hf_alpha/hf_beta)")
+        from core.tts import KOKORO_INDIAN_VOICES, normalize_hinglish_urdu
         wake_in = self._inp("Wake phrase (e.g. Hey AYAT)"); wake_in.setText(cfg.get("wake_phrase", "Hey AYAT"))
+        k_voice = QComboBox(); k_voice.addItems(list(KOKORO_INDIAN_VOICES))
+        k_spd = self._inp("Speed (e.g. 0.98)"); k_spd.setText("0.98")
         o2 = self._out()
         def _v_ref():
             from core.system_diagnostics import audio_devices_summary
             from core.voice_guard import get_voice_status
-            o2.setPlainText(json.dumps({"voice": get_voice_status(), "audio": audio_devices_summary()}, indent=2))
+            o2.setPlainText(json.dumps({"voice": get_voice_status(), "kokoro_default": "hf_alpha", "audio": audio_devices_summary()}, indent=2))
         def _v_save():
             update_personality_config(wake_phrase=wake_in.text().strip() or "Hey AYAT")
             _v_ref()
@@ -171,7 +174,17 @@ class AyatControlCenter(QWidget):
             o2.setPlainText("Listening for 'Hey AYAT' (2.5 seconds)... Speak now!")
             res = record_and_enroll_hey_ayat(2.5)
             o2.setPlainText(json.dumps(res, indent=2))
+        def _v_preview():
+            sample = normalize_hinglish_urdu("Assalamu Alaikum Tarik Jaan! Suniye, main Ayat bol rahi hoon, InshaAllah sab achha hoga.")
+            try:
+                from core.tts import KokoroTTSEngine
+                eng = KokoroTTSEngine(voice=k_voice.currentText(), speed=float(k_spd.text() or 0.98))
+                eng.speak(sample)
+                o2.setPlainText(f"Played Kokoro ({k_voice.currentText()}): {sample}")
+            except Exception as e:
+                o2.setPlainText(f"Normalized preview text:\n{sample}\n\nNote: {e}")
         l.addLayout(self._row(wake_in, self._btn("SAVE WAKE PHRASE", _v_save)))
+        l.addLayout(self._row(QLabel("Kokoro:"), k_voice, QLabel("Speed:"), k_spd, self._btn("PREVIEW KOKORO", _v_preview)))
         l.addLayout(self._row(self._btn("ENROLL 'HEY AYAT' (2.5s MIC)", _v_enroll), self._btn("REFRESH AUDIO", _v_ref), self._btn("EMERGENCY MUTE MIC", _v_mute)))
         l.addWidget(o2, 1); _v_ref(); self._stack.addWidget(p)
 
@@ -417,8 +430,8 @@ class AyatControlCenter(QWidget):
         l.addLayout(self._row(self._btn("REGISTER MCP", _m_add2), self._btn("HEALTH CHECK", _m_hc), self._btn("REMOVE MCP", _m_del), self._btn("SYNC WORLD APIS", _api_sync), self._btn("SEARCH", _m_ref2)))
         l.addWidget(o14, 1); _m_ref2(); self._stack.addWidget(p)
 
-        # 15. AI Brain & Automatic Improvements (OODA)
-        p, l = self._page("AI Brain Dashboard & Automatic Improvements")
+        # 15. AI Brain & Upgrade Center (Continuous Discovery + OODA)
+        p, l = self._page("AI Brain & Continuous Upgrade Center")
         from core.multi_brain import PROVIDERS as _MB_PROVS, discover_provider_models, get_brain_dashboard
         mb_box = QComboBox(); mb_box.addItems(list(_MB_PROVS.keys()))
         o15 = self._out()
@@ -426,8 +439,8 @@ class AyatControlCenter(QWidget):
             mb_box,
             self._btn("BRAIN STATUS", lambda: o15.setPlainText(json.dumps(get_brain_dashboard(), indent=2))),
             self._btn("TEST PROVIDER", lambda: o15.setPlainText(json.dumps(discover_provider_models(mb_box.currentText()), indent=2))),
+            self._btn("DISCOVER UPGRADES", lambda: o15.setPlainText(json.dumps(__import__("core.continuous_discovery", fromlist=["x"]).run_discovery_sweep(True), indent=2))),
             self._btn("RUN OODA", lambda: o15.setPlainText(json.dumps(__import__("core.ooda_improver", fromlist=["x"]).run_ooda_cycle(True), indent=2))),
-            self._btn("UPSTREAM", lambda: o15.setPlainText(json.dumps(__import__("core.upgrader", fromlist=["x"]).check_upstream_updates(True), indent=2))),
         ))
         l.addWidget(o15, 1); o15.setPlainText(json.dumps(get_brain_dashboard(), indent=2)); self._stack.addWidget(p)
 

@@ -211,24 +211,54 @@ _KOKORO_LANG_CODES = {
 }
 
 
+# Kokoro Hindi/Indian female & male voices (hf_alpha default)
+KOKORO_INDIAN_VOICES = ("hf_alpha", "hf_beta", "hm_omega", "hm_psi")
+DEFAULT_KOKORO_VOICE = "hf_alpha"
+
+_URDU_HINGLISH_MAP = {
+    "inshaallah": "insha allah",
+    "mashallah": "masha allah",
+    "alhamdulillah": "alhamdu lillah",
+    "assalamu alaikum": "assalamu alaikum,",
+    "khayal rakhiye": "khayaal rakhiye,",
+    "suniye": "suniye,",
+    "achha": "achha,",
+    "haanji": "haan ji,",
+}
+
+
+def normalize_hinglish_urdu(text: str) -> str:
+    """Normalize Hinglish/Urdu/English mixed text for natural Kokoro prosody."""
+    import re as _re
+    out = _re.sub(r"\s+", " ", str(text or "")).strip()
+    for src, dst in _URDU_HINGLISH_MAP.items():
+        out = _re.sub(rf"\b{_re.escape(src)}\b", dst, out, flags=_re.I)
+    # Gentle pauses on Urdu/Devanagari stops
+    out = out.replace("۔", ". ").replace("।", ". ")
+    return out
+
+
 class KokoroTTSEngine:
-    """Fully offline Kokoro neural TTS.
+    """Fully offline Kokoro-82M neural TTS (defaults to hf_alpha Indian female voice).
 
     Model (~330 MB) is downloaded from HuggingFace on first use,
     then cached locally — subsequent starts load from disk.
-
-    Warmup strategy: _init() runs synchronously in the background
-    _do_tts() thread (not the UI thread).  After the pipeline loads,
-    a dummy inference compiles the PyTorch JIT graph immediately so
-    the first real speak() call has zero compilation overhead.
     """
 
-    def __init__(self, voice: str = "af_heart", speed: float = 1.0):
-        self.voice     = voice
-        self.speed     = speed
+    def __init__(self, voice: str = DEFAULT_KOKORO_VOICE, speed: float = 0.98):
+        self.voice     = voice or DEFAULT_KOKORO_VOICE
+        self.speed     = max(0.5, min(1.8, float(speed)))
         self._pipeline = None
         self._lock     = threading.Lock()
         self._init()   # blocking, but called from background thread
+
+    @staticmethod
+    def stop() -> None:
+        """Immediate interruption support — stop active audio playback."""
+        try:
+            sd.stop()
+        except Exception:
+            pass
 
     @property
     def _lang_code(self) -> str:
@@ -308,6 +338,7 @@ class KokoroTTSEngine:
             print(f"[TTS] Kokoro warmup warning: {e}")
 
     def speak(self, text: str) -> None:
+        text = normalize_hinglish_urdu(text)
         with self._lock:
             if self._pipeline is None:
                 self._init()
