@@ -1276,6 +1276,13 @@ class DashboardServer:
             from core.telecom_adapters import get_telecom_adapters
             return JSONResponse({"adapters": get_telecom_adapters()})
 
+        @app.get("/api/call/ice-config")
+        async def call_ice_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            from core.telecom_adapters import get_ice_config
+            return JSONResponse(get_ice_config())
+
         # ── File sharing ──────────────────────────────────────────────────────
 
         def _safe_filename(raw: str) -> str:

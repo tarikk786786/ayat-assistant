@@ -143,13 +143,56 @@ def test_dashboard_rest_and_websocket():
 
     # Disconnect moved active call to RECONNECTING, hangup returns to IDLE
     assert CALL_MANAGER.snapshot()["state"] in ("RECONNECTING", "IDLE")
+    assert client.get("/api/call/ice-config", headers=headers).status_code == 200
     client.post("/api/call/hangup", headers=headers)
     assert CALL_MANAGER.snapshot()["state"] == "IDLE"
-    print("PASS  DashboardServer REST APIs & bidirectional /ws/call-audio PCM streaming")
+    print("PASS  DashboardServer REST APIs, ICE config & bidirectional /ws/call-audio PCM streaming")
+
+
+def test_60s_resampling_and_jitter_buffer():
+    import numpy as np
+    from core.audio_resampler import BoundedJitterBuffer, StreamResampler, is_speech_frame
+    from core.call_manager import CallManager
+
+    # 1. 60s at 48 kHz fed in 128-sample AudioWorklet chunks -> exact 3,000 packets of 640 bytes
+    rs48 = StreamResampler(in_rate=48000, out_rate=16000, frame_samples=320)
+    total_48 = 60 * 48000
+    pkts_48 = []
+    t48 = np.linspace(0, 60.0, total_48, endpoint=False, dtype=np.float32)
+    sig48 = np.sin(2.0 * np.pi * 440.0 * t48) * 0.5
+    for off in range(0, total_48, 128):
+        pkts_48.extend(rs48.push(sig48[off : off + 128]))
+    assert 2999 <= len(pkts_48) <= 3000, f"Expected ~3000 packets at 48kHz, got {len(pkts_48)}"
+    assert all(len(p) == 640 for p in pkts_48)
+
+    # Verify CallManager rate limiter accepts 50 pkts/s without dropping any of 100 packets (2s burst)
+    cm = CallManager()
+    for p in pkts_48[:100]:
+        assert cm.check_audio_frame(p) is True
+
+    # 2. 60s at 44.1 kHz fed in 128-sample chunks -> ~3,000 packets of 640 bytes
+    rs44 = StreamResampler(in_rate=44100, out_rate=16000, frame_samples=320)
+    total_44 = 60 * 44100
+    pkts_44 = []
+    sig44 = np.sin(2.0 * np.pi * 440.0 * np.linspace(0, 60.0, total_44, endpoint=False, dtype=np.float32)) * 0.5
+    for off in range(0, total_44, 128):
+        pkts_44.extend(rs44.push(sig44[off : off + 128]))
+    assert 2998 <= len(pkts_44) <= 3000, f"Expected ~3000 packets at 44.1kHz, got {len(pkts_44)}"
+    assert all(len(p) == 640 for p in pkts_44)
+
+    # 3. VAD & BoundedJitterBuffer
+    assert is_speech_frame(pkts_48[0]) is True
+    assert is_speech_frame(b"\x00" * 640) is False
+    jb = BoundedJitterBuffer(max_packets=4)
+    for i in range(6):
+        jb.push(pkts_48[i])
+    assert len(jb) == 4 and jb.dropped == 2
+    print(f"PASS  60s resampling (48kHz={len(pkts_48)} pkts, 44.1kHz={len(pkts_44)} pkts), VAD & jitter buffer")
 
 
 if __name__ == "__main__":
     test_call_manager_lifecycle_and_security()
     test_telecom_adapters_and_history()
     test_dashboard_rest_and_websocket()
+    test_60s_resampling_and_jitter_buffer()
     print("ALL_CALLING_TESTS_PASSED")
