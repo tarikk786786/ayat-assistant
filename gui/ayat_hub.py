@@ -346,22 +346,34 @@ class AyatControlCenter(QWidget):
             self._btn("HANG UP", lambda: _c_act(CALL_MANAGER.hang_up)),
         ))
         def _open_web_call():
-            import socket
+            import socket, time as _t
             from dashboard.server import PORT, SECURE_PORT, DashboardServer
             p_num = SECURE_PORT if DashboardServer._ssl_enabled() else PORT
             proto = "https" if DashboardServer._ssl_enabled() else "http"
-            try:
-                with socket.create_connection(("127.0.0.1", p_num), timeout=0.3):
-                    pass
-                webbrowser.open(f"{proto}://localhost:{p_num}")
-                _c_ref(f"Opened {proto}://localhost:{p_num}")
-            except OSError:
+            def _is_up():
+                try:
+                    with socket.create_connection(("127.0.0.1", p_num), timeout=0.25):
+                        return True
+                except OSError:
+                    return False
+            pin_msg = ""
+            if not _is_up():
                 win = self.window()
-                if win is not None and getattr(win, "on_remote_open", None):
-                    win.on_remote_open()
-                    _c_ref(f"Started Remote Control server — open {proto}://localhost:{p_num}")
-                else:
-                    _c_ref(f"Remote server not running on port {p_num}. Open CONTROLS → Remote Control first.")
+                cb = getattr(win, "on_remote_clicked", None) if win is not None else None
+                if callable(cb):
+                    res = cb()
+                    if isinstance(res, tuple) and len(res) >= 2:
+                        pin_msg = f" | Pairing PIN: {res[1]}"
+                    for _ in range(10):
+                        if _is_up():
+                            break
+                        _t.sleep(0.15)
+            if _is_up():
+                url = f"{proto}://localhost:{p_num}"
+                webbrowser.open(url)
+                _c_ref(f"Opened {url}{pin_msg}")
+            else:
+                _c_ref(f"Could not bind port {p_num}. Click CONTROLS -> REMOTE CONTROL.")
 
         l.addLayout(self._row(
             self._btn("CALL HISTORY", lambda: o12.setPlainText(json.dumps(list_history(), indent=2))),
