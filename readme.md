@@ -1,7 +1,12 @@
 # 💖 AYAT — Personal AI Companion
 ### Made with ♥ by TARIK · Indian Muslim AI Girlfriend & Desktop Assistant
 
-> Built on the open-source [Mark-LVIII](https://github.com/FatihMakes/Mark-LVIII) real-time voice AI engine, customized with AYAT's Indian Muslim persona, sweet Indian girl voice (`Aoede` / `en-IN-NeerjaNeural`), full TARIK branding, and automatic upstream + latest-model self-upgrading (`core/upgrader.py`).
+> Built on the open-source [Mark-LVIII](https://github.com/FatihMakes/Mark-LVIII) real-time voice AI engine, customized with AYAT's Indian Muslim persona, Indian female voice (`Aoede` / `en-IN-NeerjaNeural`), Quantum Reactor HUD, 18-section `AYAT HUB` (`Ctrl+H`), Two-Way Mobile Calling (`/ws/call-audio`), FTS5 Knowledge Library, Backup/Recovery (`memory/long_term.json` + configs), and safe opt-in upgrader (`core/upgrader.py`).
+
+### Quick Start & Wake Word
+- Launch from Desktop shortcut `AYAT.lnk` or `python main.py`.
+- Open **AYAT HUB** (`Ctrl+H`) for all 18 modules (Voice, Security, Knowledge, Nearby News & Alerts, Calling, MCP, OODA, Backups).
+- **Custom Wake Word**: Place a trained `models/hey_ayat.onnx` file in `models/` for native `"Hey AYAT"` detection (without it, `openWakeWord` falls back to `hey_jarvis`).
 
 A real-time voice AI that can hear, see, speak, and control your computer — on any OS. Supports Windows, macOS, and Linux. Built on the Gemini Live API for native audio streaming, delivering zero subscriptions and total digital autonomy.
 

@@ -277,9 +277,11 @@ def apply_upstream_upgrade() -> dict:
     up_sha = _git("rev-parse", "--short=12", "upstream/main").stdout.strip()
     head_sha = _git("rev-parse", "--short=12", "HEAD").stdout.strip()
 
-    # Verified pre-upgrade backup for automatic rollback
+    # Verified pre-upgrade backup is mandatory before touching source
     from core.backup_manager import create_backup, restore_backup
     bk = create_backup(label="pre-upstream-upgrade")
+    if not bk.get("ok"):
+        return {"ok": False, "message": f"Pre-upgrade backup failed ({bk.get('error')}); upgrade aborted safely."}
 
     # Backup preserved AYAT files in a temp folder before merge
     backup_dir = CONFIG_DIR / ".ayat_upgrade_backup"
@@ -292,13 +294,18 @@ def apply_upstream_upgrade() -> dict:
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
 
-    # Commit any local AYAT changes first so merge is clean
-    _git("add", "-A")
-    _git("commit", "-m", "chore: snapshot AYAT local customizations before upstream sync")
+    # Stash any uncommitted local work instead of force-committing
+    dirty = bool(_git("status", "--porcelain").stdout.strip())
+    stashed = False
+    if dirty:
+        st = _git("stash", "push", "-u", "-m", "ayat-pre-upgrade")
+        stashed = (st.returncode == 0)
 
     merge = _git("merge", "upstream/main", "--no-edit", "-X", "ours", timeout=45.0)
     if merge.returncode != 0:
         _git("merge", "--abort")
+        if stashed:
+            _git("stash", "pop")
         shutil.rmtree(backup_dir, ignore_errors=True)
         return {"ok": False, "message": f"Merge aborted safely: {merge.stderr.strip()}"}
 
@@ -311,14 +318,24 @@ def apply_upstream_upgrade() -> dict:
             shutil.copy2(src, dst)
     shutil.rmtree(backup_dir, ignore_errors=True)
 
-    # Test upgraded files before finalizing; auto-rollback if compile check fails
+    # Test upgraded files including main.py before finalizing; auto-rollback if compile check fails
     import sys as _sys
-    chk = subprocess.run([_sys.executable, "-m", "compileall", "-q", "core", "gui", "plugins"], cwd=str(BASE_DIR), capture_output=True)
-    if chk.returncode != 0:
+    chk_main = subprocess.run([_sys.executable, "-m", "py_compile", "main.py"], cwd=str(BASE_DIR), capture_output=True)
+    chk = subprocess.run([_sys.executable, "-m", "compileall", "-q", "core", "gui", "plugins", "actions", "memory", "dashboard"], cwd=str(BASE_DIR), capture_output=True)
+    if chk_main.returncode != 0 or chk.returncode != 0:
+        _git("merge", "--abort")
         _git("reset", "--hard", head_sha)
-        if bk.get("ok"):
-            restore_backup(bk["path"])
-        return {"ok": False, "rolled_back": True, "message": "Upgrade failed compile check and was automatically rolled back."}
+        rb = restore_backup(bk["path"])
+        if stashed:
+            _git("stash", "pop")
+        return {
+            "ok": False,
+            "rolled_back": True,
+            "restore_verified": bool(rb.get("ok") and rb.get("verified")),
+            "message": "Upgrade failed compile check (including main.py) and was rolled back with backup verification.",
+        }
+    if stashed:
+        _git("stash", "pop")
 
     state = _load_json(STATE_FILE)
     state["last_applied_sha"] = up_sha
@@ -337,7 +354,7 @@ def apply_upstream_upgrade() -> dict:
     }
 
 
-def run_full_upgrade(apply_source: bool = True) -> dict:
+def run_full_upgrade(apply_source: bool = False) -> dict:
     """Check and upgrade both Gemini models and (optionally) upstream source."""
     model_res = discover_and_upgrade_models()
     upstream_res = check_upstream_updates(force=True)

@@ -473,7 +473,7 @@ TOOL_DECLARATIONS = [
             "properties": {
                 "apply_source": {
                     "type": "BOOLEAN",
-                    "description": "Whether to also pull and merge upstream source updates if available (default true).",
+                    "description": "Whether to also pull and merge upstream source updates if explicitly requested (default false).",
                 },
             },
         },
@@ -1703,7 +1703,7 @@ class JarvisLive:
 
             elif name == "upgrade_ayat":
                 from core.upgrader import run_full_upgrade
-                apply_src = bool(args.get("apply_source", True)) if isinstance(args, dict) else True
+                apply_src = bool(args.get("apply_source", False)) if isinstance(args, dict) else False
                 up_res = await asyncio.to_thread(run_full_upgrade, apply_src)
                 m_msg = (up_res.get("models") or {}).get("message", "")
                 u_info = up_res.get("upstream") or {}
@@ -1906,10 +1906,16 @@ class JarvisLive:
             
             if not self.ui.muted and not self._phone_active:
                 data = indata.tobytes()
-                loop.call_soon_threadsafe(
-                    self.out_queue.put_nowait,
-                    {"data": data, "mime_type": "audio/pcm"}
-                )
+                def _enqueue_mic(pkt):
+                    try:
+                        self.out_queue.put_nowait(pkt)
+                    except asyncio.QueueFull:
+                        try:
+                            self.out_queue.get_nowait()
+                            self.out_queue.put_nowait(pkt)
+                        except Exception:
+                            pass
+                loop.call_soon_threadsafe(_enqueue_mic, {"data": data, "mime_type": "audio/pcm"})
                 # Feed the live mic level to the HUD so the waveform reacts to
                 # the user's actual voice while listening. Purely cosmetic — any
                 # failure here must never disturb the mic.

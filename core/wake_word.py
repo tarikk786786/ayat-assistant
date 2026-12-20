@@ -24,8 +24,10 @@ import threading
 from pathlib import Path
 from typing import Callable
 
-# Pretrained openwakeword model that listens for "Hey Jarvis".
-WAKE_MODEL = "hey_jarvis"
+# Custom "Hey AYAT" ONNX path (user-trained). Falls back to openWakeWord's
+# pretrained "hey_jarvis" if models/hey_ayat.onnx is not present.
+_CUSTOM_AYAT_MODEL = Path(__file__).resolve().parent.parent / "models" / "hey_ayat.onnx"
+WAKE_MODEL = str(_CUSTOM_AYAT_MODEL) if _CUSTOM_AYAT_MODEL.exists() else "hey_jarvis"
 # Score in [0,1]; above this counts as a detection. Tunable per environment.
 DEFAULT_THRESHOLD = 0.5
 # Mic frames arrive at 16 kHz int16; this is just the detector's input rate.
@@ -147,7 +149,10 @@ class WakeWordDetector:
         self._ready = True
         self._thread = threading.Thread(target=self._loop, daemon=True, name="WakeWordThread")
         self._thread.start()
-        self._logger("Wake word: listening for 'Hey AYAT'.")
+        if _CUSTOM_AYAT_MODEL.exists():
+            self._logger("Wake word: listening for 'Hey AYAT' (custom model).")
+        else:
+            self._logger("Wake word: models/hey_ayat.onnx not installed — using fallback 'hey_jarvis' model.")
         return True
 
     def stop(self) -> None:

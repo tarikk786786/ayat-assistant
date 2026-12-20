@@ -23,6 +23,7 @@ _BACKUP_SOURCES = (
     "config/model_upgrades.json",
     "config/upgrade_state.json",
     "config/brain_hashes.json",
+    "memory/long_term.json",
     "memory/memory.json",
     "memory/routines.json",
 )
@@ -116,15 +117,23 @@ def restore_backup(zip_path: str | Path) -> dict[str, Any]:
     staging = BACKUP_DIR / ".restore_staging"
     extracted = safe_extract_zip(Path(zip_path), staging)
     restored: list[str] = []
+    manifest = json.loads( (staging / "manifest.json").read_text(encoding="utf-8") )
+    expected_hashes = manifest.get("files") or {}
     for item in extracted:
         rel = item.relative_to(staging)
-        if str(rel) == "manifest.json":
+        rel_str = str(rel).replace("\\", "/")
+        if rel_str == "manifest.json":
             continue
         dst = BASE_DIR / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_bytes(item.read_bytes())
-        restored.append(str(rel).replace("\\", "/"))
+        raw = item.read_bytes()
+        dst.write_bytes(raw)
+        if rel_str in expected_hashes:
+            actual = hashlib.sha256(dst.read_bytes()).hexdigest()
+            if actual != expected_hashes[rel_str]:
+                return {"ok": False, "verified": False, "error": f"Post-restore checksum mismatch for {rel_str}"}
+        restored.append(rel_str)
     import shutil
     shutil.rmtree(staging, ignore_errors=True)
-    audit_event("backup_restore", {"file": Path(zip_path).name, "restored": len(restored)})
-    return {"ok": True, "restored": restored}
+    audit_event("backup_restore", {"file": Path(zip_path).name, "restored": len(restored), "verified": True})
+    return {"ok": True, "verified": True, "restored": restored}
