@@ -327,10 +327,28 @@ class AyatControlCenter(QWidget):
             self._btn("HOLD", lambda: _c_act(CALL_MANAGER.hold)),
             self._btn("HANG UP", lambda: _c_act(CALL_MANAGER.hang_up)),
         ))
+        def _open_web_call():
+            import socket
+            from dashboard.server import PORT, SECURE_PORT, DashboardServer
+            p_num = SECURE_PORT if DashboardServer._ssl_enabled() else PORT
+            proto = "https" if DashboardServer._ssl_enabled() else "http"
+            try:
+                with socket.create_connection(("127.0.0.1", p_num), timeout=0.3):
+                    pass
+                webbrowser.open(f"{proto}://localhost:{p_num}")
+                _c_ref(f"Opened {proto}://localhost:{p_num}")
+            except OSError:
+                win = self.window()
+                if win is not None and getattr(win, "on_remote_open", None):
+                    win.on_remote_open()
+                    _c_ref(f"Started Remote Control server — open {proto}://localhost:{p_num}")
+                else:
+                    _c_ref(f"Remote server not running on port {p_num}. Open CONTROLS → Remote Control first.")
+
         l.addLayout(self._row(
             self._btn("CALL HISTORY", lambda: o12.setPlainText(json.dumps(list_history(), indent=2))),
             self._btn("CLEAR HISTORY", lambda: (clear_history(), _c_ref("cleared"))),
-            self._btn("OPEN WEB CALL UI", lambda: webbrowser.open("http://localhost:8765")),
+            self._btn("OPEN WEB CALL UI", _open_web_call),
             self._btn("REFRESH", lambda: _c_ref()),
         ))
         l.addWidget(o12, 1); _c_ref(); self._stack.addWidget(p)
