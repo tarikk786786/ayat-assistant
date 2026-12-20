@@ -15,13 +15,15 @@ import psutil
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
+_SKIP_DIRS = {".git", ".venv", "venv", "__pycache__", "node_modules", ".mypy_cache", ".pytest_cache"}
+
+
 def _dir_size_mb(path: Path) -> float:
     if not path.exists():
         return 0.0
     total = 0
-    for root, _, files in os.walk(path):
-        if ".git" in root:
-            continue
+    for root, dirs, files in os.walk(path):
+        dirs[:] = [d for d in dirs if d not in _SKIP_DIRS]
         for f in files:
             try:
                 total += (Path(root) / f).stat().st_size

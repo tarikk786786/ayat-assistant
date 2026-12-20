@@ -3097,9 +3097,16 @@ class MainWindow(QMainWindow):
 
     def _open_ayat_hub(self):
         from gui.ayat_hub import AyatControlCenter
-        ov = AyatControlCenter(parent=self.centralWidget())
+        ov = getattr(self, "_ayat_hub_overlay", None)
+        if ov is None:
+            ov = AyatControlCenter(parent=self.centralWidget())
+            self._ayat_hub_overlay = ov
+        elif ov.isVisible():
+            ov.hide()
+            return
         self._centre_overlay(ov)
-        self._ayat_hub_overlay = ov
+        ov.show()
+        ov.raise_()
 
     def _toggle_compact_mode(self):
         if self.isFullScreen():

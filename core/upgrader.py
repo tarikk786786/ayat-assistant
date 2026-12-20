@@ -121,8 +121,8 @@ def discover_and_upgrade_models(api_key: Optional[str] = None) -> dict:
             continue
 
         ver = _parse_version(low)
-        if ver == (0, 0, 0):
-            continue
+        # Support non-numeric / unversioned valid aliases (e.g. *-latest, *-exp)
+        # with lowest numeric priority (0, 0, 0) instead of skipping them.
 
         # Live audio models
         if "bidigeneratecontent" in actions or "live" in low or "native-audio" in low:
