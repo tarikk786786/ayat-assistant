@@ -345,8 +345,8 @@ def _load_system_prompt() -> str:
         return PROMPT_PATH.read_text(encoding="utf-8")
     except Exception:
         return (
-            "You are JARVIS, Tony Stark's AI assistant. "
-            "Be concise, direct, and always use the provided tools to complete tasks. "
+            "You are AYAT, Tarik's sweet, loving Indian Muslim girlfriend and AI companion, "
+            "made with love by Tarik. Be warm, affectionate, and always use the provided tools to complete tasks. "
             "Never simulate or guess results — always call the appropriate tool."
         )
 
@@ -450,7 +450,7 @@ TOOL_DECLARATIONS = [
         "description": (
             "Shuts the assistant's program down completely - it closes at once. "
             "Only when the user explicitly asks to quit, close, exit or turn off "
-            "the assistant itself ('shut down', 'close Jarvis', 'exit'), in any "
+            "the assistant itself ('shut down', 'close Ayat', 'close Jarvis', 'exit'), in any "
             "language. NOT for thanks, 'that's all', 'bye', 'see you' or the end "
             "of a topic: then just answer briefly - the assistant stays on."
         ),
@@ -458,6 +458,25 @@ TOOL_DECLARATIONS = [
             "type": "OBJECT",
             "properties": {},
         }
+    },
+    {
+        "name": "upgrade_ayat",
+        "description": (
+            "Checks for and applies upgrades to AYAT: discovers the best/latest "
+            "available Gemini Live and REST models for this API key, and checks/syncs "
+            "upstream source updates from https://github.com/FatihMakes/Mark-LVIII "
+            "while preserving AYAT's persona, Indian girl voice, and TARIK branding. "
+            "Call when Tarik asks to check for updates, upgrade models, or upgrade AYAT."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "apply_source": {
+                    "type": "BOOLEAN",
+                    "description": "Whether to also pull and merge upstream source updates if available (default true).",
+                },
+            },
+        },
     },
     {
         "name": "save_memory",
@@ -1394,11 +1413,11 @@ class JarvisLive:
         # Load customization from config
         try:
             _cfg = json.loads(open(API_CONFIG_PATH, encoding="utf-8").read())
-            self._asst_name = (_cfg.get("assistant_name") or "JARVIS").strip()
-            _user_name = (_cfg.get("user_name") or "").strip()
+            self._asst_name = (_cfg.get("assistant_name") or "AYAT").strip()
+            _user_name = (_cfg.get("user_name") or "Tarik").strip()
         except Exception:
-            self._asst_name = "JARVIS"
-            _user_name = ""
+            self._asst_name = "AYAT"
+            _user_name = "Tarik"
 
         memory     = load_memory()
         mem_str    = format_memory_for_prompt(memory)
@@ -1416,17 +1435,13 @@ class JarvisLive:
         # Address form is a property of the language being spoken, so it is
         # stated as a principle rather than a two-language lookup — the model
         # already knows the respectful register of whatever language it is in.
-        _addr = (f"ADDRESS: Always call the user '{_user_name}'."
+        _addr = (f"ADDRESS: You are talking to {_user_name}, your creator and the one you love."
                  if _user_name
-                 else 'ADDRESS: Address the user with the ordinary respectful form '
-                      'for a superior in the language you are currently speaking — '
-                      '"sir" in English, its everyday equivalent in any other '
-                      'language. Never an archaic or aristocratic form, and never '
-                      'the form from a different language than the one you are '
-                      'speaking in this sentence.')
+                 else 'ADDRESS: You are talking to Tarik, your creator and the one you love.')
         identity_ctx = (
             f"[IDENTITY]\n"
-            f"Your name is {self._asst_name}. "
+            f"Your name is {self._asst_name} (AYAT). You were created with love by TARIK, "
+            f"and you are his sweet, pure-hearted Indian Muslim girlfriend and AI companion. "
             f"Always refer to yourself as {self._asst_name}.\n"
             f"{_addr}\n\n"
         )
@@ -1685,6 +1700,20 @@ class JarvisLive:
                     result = ("Monitoring: " + ", ".join(topics)) if topics else "No topics are being monitored."
                 else:
                     result = "Specify action (add/remove/list) and a topic."
+
+            elif name == "upgrade_ayat":
+                from core.upgrader import run_full_upgrade
+                apply_src = bool(args.get("apply_source", True)) if isinstance(args, dict) else True
+                up_res = await asyncio.to_thread(run_full_upgrade, apply_src)
+                m_msg = (up_res.get("models") or {}).get("message", "")
+                u_info = up_res.get("upstream") or {}
+                s_info = up_res.get("source_applied")
+                if s_info:
+                    s_msg = s_info.get("message", "")
+                else:
+                    s_msg = u_info.get("message", "")
+                result = f"{m_msg} | {s_msg}".strip(" |")
+                self.ui.write_log(f"SYS: Upgrade check — {result}")
 
             elif name == "shutdown_jarvis":
                 self.ui.write_log("SYS: Shutdown requested.")
@@ -2860,11 +2889,18 @@ class JarvisLive:
                     if self._wake_enabled and wake_ok and (first_connect or not self._awake):
                         self._awake = False
                         self.ui.set_state("SLEEPING")
-                        self.ui.write_log("SYS: JARVIS online — sleeping. Say 'Hey Jarvis' to wake me.")
+                        self.ui.write_log("SYS: AYAT online (Made by TARIK) — sleeping. Say 'Hey Jarvis' to wake me.")
                     else:
                         self._awake = True
                         self.ui.set_state("LISTENING")
-                        self.ui.write_log("SYS: JARVIS online.")
+                        self.ui.write_log("SYS: AYAT online (Made by TARIK).")
+
+                    if first_connect:
+                        try:
+                            from core.upgrader import start_background_upgrade_check
+                            start_background_upgrade_check(self.ui.write_log)
+                        except Exception:
+                            pass
 
                     # What this machine will not permit, said once, on screen.
                     #

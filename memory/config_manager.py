@@ -123,12 +123,12 @@ def is_configured() -> bool:
 
 def get_assistant_name() -> str:
     """Return the configured assistant name, or 'JARVIS' if not set."""
-    return load_api_keys().get("assistant_name", "JARVIS") or "JARVIS"
+    return load_api_keys().get("assistant_name", "AYAT") or "AYAT"
 
 
 def get_user_name() -> str:
     """Return the configured user name for addressing."""
-    return load_api_keys().get("user_name", "")
+    return load_api_keys().get("user_name", "Tarik") or "Tarik"
 
 
 @_locked
@@ -136,16 +136,16 @@ def save_assistant_config(assistant_name: str, user_name: str) -> None:
     """Persist assistant name and user name to config."""
     ensure_config_dir()
     data = _read_for_write()
-    data["assistant_name"] = assistant_name.strip() or "JARVIS"
-    data["user_name"] = user_name.strip()
+    data["assistant_name"] = assistant_name.strip() or "AYAT"
+    data["user_name"] = user_name.strip() or "Tarik"
     _write_config(data)
 
 
 # ── Assistant voice ──────────────────────────────────────────────────────────
 # Gemini Live prebuilt voices. Names are proper nouns — identical in every
 # language, so this list is safe to show verbatim in any locale.
-AVAILABLE_VOICES = ["Charon", "Puck", "Kore", "Fenrir", "Aoede"]
-DEFAULT_VOICE    = "Charon"
+AVAILABLE_VOICES = ["Aoede", "Kore", "Leda", "Zephyr", "Puck", "Charon", "Fenrir"]
+DEFAULT_VOICE    = "Aoede"
 
 
 def get_voice() -> str:

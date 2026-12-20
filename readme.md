@@ -1,7 +1,7 @@
-# ⚙️ MARK LVIII (58)
-### The Ultimate Cross-Platform Personal AI Assistant — By FatihMakes
+# 💖 AYAT — Personal AI Companion
+### Made with ♥ by TARIK · Indian Muslim AI Girlfriend & Desktop Assistant
 
-> 📺 **[Watch the full setup video on YouTube](https://www.youtube.com/@FatihMakes)**
+> Built on the open-source [Mark-LVIII](https://github.com/FatihMakes/Mark-LVIII) real-time voice AI engine, customized with AYAT's Indian Muslim persona, sweet Indian girl voice (`Aoede` / `en-IN-NeerjaNeural`), full TARIK branding, and automatic upstream + latest-model self-upgrading (`core/upgrader.py`).
 
 A real-time voice AI that can hear, see, speak, and control your computer — on any OS. Supports Windows, macOS, and Linux. Built on the Gemini Live API for native audio streaming, delivering zero subscriptions and total digital autonomy.
 

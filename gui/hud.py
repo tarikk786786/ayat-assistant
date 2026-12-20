@@ -48,7 +48,7 @@ except Exception:      # pragma: no cover — the classic core still draws
 
 
 class HudCanvas(QWidget):
-    def __init__(self, face_path: str, assistant_name: str = "J.A.R.V.I.S", parent=None):
+    def __init__(self, face_path: str, assistant_name: str = "A.Y.A.T", parent=None):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
         self.setMinimumSize(300, 300)
@@ -656,7 +656,7 @@ class HudCanvas(QWidget):
                 fs = max(8.0, min(11.0, r * 0.034))
                 name = str(self._assistant_name or "").upper()[:18]
                 arc_text(c, " ".join(name), rr, -90.0, fs, with_alpha(C.WHITE, 0.85))
-                arc_text(c, "MARK  LVIII", rr, 90.0, fs * 0.85, with_alpha(main, 0.6), bottom=True)
+                arc_text(c, "MADE  BY  TARIK", rr, 90.0, fs * 0.85, with_alpha(main, 0.6), bottom=True)
             if net and r > 120 and b >= 1.0:
                 p.setFont(px_font(9, mono=True))
                 p.setPen(QPen(with_alpha(main, 0.65)))

@@ -85,8 +85,8 @@ def _read_full_config() -> dict:
 
 # Single source of truth for the release name — the window title, the header
 # badge and the readme must never disagree again.
-APP_VERSION  = "MARK LVIII"
-APP_PROTOCOL = APP_VERSION.split()[-1]
+APP_VERSION  = "AYAT · MADE BY TARIK"
+APP_PROTOCOL = "TARIK"
 
 _DEFAULT_W, _DEFAULT_H = 980, 700
 _MIN_W,     _MIN_H     = 820, 580

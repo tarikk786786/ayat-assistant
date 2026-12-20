@@ -1,0 +1,28 @@
+{
+    "os_system": "windows",
+    "local_only": false,
+    "gemini_api_key": "AQ.Ab8RN6IxplN3D6mwWrWQ2hY8RbgVvuvfzW3IekVY2XVyNrYFfw",
+    "voice_name": "Kore",
+    "assistant_name": "AYAT",
+    "user_name": "",
+    "ui_color": "#d8e6ee",
+    "hud_style": "deck",
+    "ui_look": {
+        "panels": "classic",
+        "motion": "full",
+        "backdrop": "grid",
+        "glow": 100,
+        "glass": 100,
+        "parallax": true,
+        "scanlines": true,
+        "boot": true,
+        "modules": {
+            "systems": true,
+            "windows": true,
+            "network": true,
+            "status": true,
+            "tasks": true
+        }
+    },
+    "providers": {}
+}

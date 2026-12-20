@@ -206,6 +206,39 @@ LIVE_MODELS = (
 # only the fallback for when this module is imported without it (tests).
 _LIVE_FALLBACK = "models/gemini-3.1-flash-live-preview"
 
+_BASE_LADDERS = {k: tuple(v) for k, v in _LADDERS.items()}
+_BASE_LIVE_MODELS = tuple(LIVE_MODELS)
+
+
+def apply_upgraded_models(payload: dict) -> None:
+    """Merge discovered best/latest models into LIVE_MODELS and _LADDERS."""
+    global LIVE_MODELS, _LIVE_FALLBACK
+    if not isinstance(payload, dict):
+        return
+    live_up = [m for m in (payload.get("live_models") or []) if isinstance(m, str) and m.strip()]
+    if live_up:
+        merged_live = list(dict.fromkeys([*live_up, *_BASE_LIVE_MODELS]))
+        LIVE_MODELS = tuple(merged_live)
+        _LIVE_FALLBACK = LIVE_MODELS[0]
+
+    fast_up = [m for m in (payload.get("fast_models") or []) if isinstance(m, str) and m.strip()]
+    if fast_up:
+        base_fast = [m for m in _BASE_LADDERS[FAST] if m != LIVE]
+        _LADDERS[FAST] = tuple([LIVE, *dict.fromkeys([*fast_up, *base_fast])])
+
+    smart_up = [m for m in (payload.get("smart_models") or []) if isinstance(m, str) and m.strip()]
+    if smart_up:
+        base_smart = [m for m in _BASE_LADDERS[SMART] if m != LIVE]
+        _LADDERS[SMART] = tuple([LIVE, *dict.fromkeys([*smart_up, *base_smart])])
+        _LADDERS[SEARCH] = tuple(dict.fromkeys([*smart_up, *_BASE_LADDERS[SEARCH]]))
+
+
+try:
+    from core.upgrader import load_cached_models as _load_cached_models
+    apply_upgraded_models(_load_cached_models())
+except Exception:
+    pass
+
 # How many one-shot Live sessions may exist at once.
 #
 # THE USER'S CONVERSATION OUTRANKS EVERY SIDE CALL.
