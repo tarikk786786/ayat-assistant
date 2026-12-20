@@ -1,6 +1,6 @@
 """
 gui/ayat_hub.py — 18-section Native PyQt6 Control Center for AYAT.
-Every section connects directly to real backend modules in core/ and memory/.
+Every section has real interactive controls wired directly to core/ backends.
 """
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (
     QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel,
-    QLineEdit, QListWidget, QPushButton, QScrollArea, QStackedWidget,
-    QTextEdit, QVBoxLayout, QWidget,
+    QLineEdit, QListWidget, QPushButton, QStackedWidget, QTextEdit,
+    QVBoxLayout, QWidget,
 )
 
 from gui.style import btn_css, hud_font, mono_font, scroll_css
@@ -48,48 +48,30 @@ class AyatControlCenter(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setStyleSheet(f"""
-            AyatControlCenter {{
-                background: rgba(0, 6, 10, 248);
-                border: 1px solid {C.BORDER_B};
-            }}
-        """)
-
+        self.setStyleSheet(f"AyatControlCenter {{ background: rgba(0, 6, 10, 248); border: 1px solid {C.BORDER_B}; }}")
         root = QVBoxLayout(self)
-        root.setContentsMargins(16, 14, 16, 14)
-        root.setSpacing(10)
+        root.setContentsMargins(14, 12, 14, 12)
+        root.setSpacing(8)
 
-        # Header
         hdr = QHBoxLayout()
         title = QLabel("✦  AYAT CONTROL CENTER  ·  MADE BY TARIK")
         title.setFont(hud_font(12, QFont.Weight.Bold))
         title.setStyleSheet(f"color: {C.PRI}; background: transparent;")
         hdr.addWidget(title)
         hdr.addStretch()
-        close_btn = QPushButton("✕  CLOSE")
-        close_btn.setFixedHeight(26)
-        close_btn.setStyleSheet(btn_css())
-        close_btn.clicked.connect(self._close)
-        hdr.addWidget(close_btn)
+        hdr.addWidget(self._btn("✕  CLOSE", self._close))
         root.addLayout(hdr)
 
-        # Body: sidebar + stacked pages
         body = QHBoxLayout()
-        body.setSpacing(12)
-
+        body.setSpacing(10)
         self._nav = QListWidget()
-        self._nav.setFixedWidth(220)
+        self._nav.setFixedWidth(215)
         self._nav.setFont(hud_font(9))
-        self._nav.setStyleSheet(f"""
-            QListWidget {{
-                background: #000b10; color: {C.TEXT_MED};
-                border: 1px solid {C.BORDER}; outline: none;
-            }}
-            QListWidget::item {{ padding: 7px 10px; }}
-            QListWidget::item:selected {{
-                background: {C.PRI_DIM}; color: {C.WHITE}; font-weight: bold;
-            }}
-        """)
+        self._nav.setStyleSheet(
+            f"QListWidget {{ background: #000b10; color: {C.TEXT_MED}; border: 1px solid {C.BORDER}; outline: none; }}"
+            f"QListWidget::item {{ padding: 6px 8px; }}"
+            f"QListWidget::item:selected {{ background: {C.PRI_DIM}; color: {C.WHITE}; font-weight: bold; }}"
+        )
         for s in SECTIONS:
             self._nav.addItem(s)
         body.addWidget(self._nav)
@@ -98,7 +80,7 @@ class AyatControlCenter(QWidget):
         body.addWidget(self._stack, 1)
         root.addLayout(body, 1)
 
-        self._build_all_pages()
+        self._build_pages()
         self._nav.currentRowChanged.connect(self._stack.setCurrentIndex)
         self._nav.setCurrentRow(0)
 
@@ -107,367 +89,356 @@ class AyatControlCenter(QWidget):
         self.hide()
         self.deleteLater()
 
-    def _mk_page(self, heading: str):
-        page = QWidget()
-        lay = QVBoxLayout(page)
-        lay.setContentsMargins(6, 4, 6, 4)
-        lay.setSpacing(8)
+    def _page(self, heading: str):
+        w = QWidget()
+        l = QVBoxLayout(w)
+        l.setContentsMargins(4, 2, 4, 2)
+        l.setSpacing(6)
         lbl = QLabel(heading)
         lbl.setFont(hud_font(11, QFont.Weight.Bold))
         lbl.setStyleSheet(f"color: {C.WHITE}; background: transparent;")
-        lay.addWidget(lbl)
+        l.addWidget(lbl)
         sep = QFrame()
         sep.setFrameShape(QFrame.Shape.HLine)
         sep.setStyleSheet(f"color: {C.BORDER};")
-        lay.addWidget(sep)
-        return page, lay
+        l.addWidget(sep)
+        return w, l
 
-    def _mk_out(self, height: int = 240) -> QTextEdit:
-        out = QTextEdit()
-        out.setReadOnly(True)
-        out.setMinimumHeight(height)
-        out.setFont(mono_font(9))
-        out.setStyleSheet(
-            f"QTextEdit {{ background: #00090e; color: {C.TEXT}; border: 1px solid {C.BORDER}; padding: 6px; }}"
-            + scroll_css()
-        )
-        return out
+    def _out(self, h: int = 190) -> QTextEdit:
+        o = QTextEdit()
+        o.setReadOnly(True)
+        o.setMinimumHeight(h)
+        o.setFont(mono_font(9))
+        o.setStyleSheet(f"QTextEdit {{ background: #00090e; color: {C.TEXT}; border: 1px solid {C.BORDER}; padding: 5px; }}" + scroll_css())
+        return o
 
-    def _mk_input(self, placeholder: str = "") -> QLineEdit:
-        inp = QLineEdit()
-        inp.setPlaceholderText(placeholder)
-        inp.setFont(hud_font(9))
-        inp.setFixedHeight(30)
-        inp.setStyleSheet(
-            f"QLineEdit {{ background: #000d12; color: {C.TEXT}; border: 1px solid {C.BORDER}; padding: 4px 8px; }}"
-        )
-        return inp
+    def _inp(self, ph: str = "") -> QLineEdit:
+        i = QLineEdit()
+        i.setPlaceholderText(ph)
+        i.setFont(hud_font(9))
+        i.setFixedHeight(28)
+        i.setStyleSheet(f"QLineEdit {{ background: #000d12; color: {C.TEXT}; border: 1px solid {C.BORDER}; padding: 3px 7px; }}")
+        return i
 
-    def _mk_btn(self, text: str, cb) -> QPushButton:
-        b = QPushButton(text)
-        b.setFixedHeight(28)
+    def _btn(self, txt: str, cb) -> QPushButton:
+        b = QPushButton(txt)
+        b.setFixedHeight(26)
         b.setStyleSheet(btn_css())
         b.clicked.connect(cb)
         return b
 
-    def _build_all_pages(self):
+    def _row(self, *widgets) -> QHBoxLayout:
+        r = QHBoxLayout()
+        r.setSpacing(6)
+        for w in widgets:
+            r.addWidget(w)
+        return r
+
+    def _build_pages(self):
         # 1. Home & Companion
-        p, l = self._mk_page("Home & Companion — AYAT Personality")
+        p, l = self._page("Home & Companion — AYAT Personality")
         from core.voice_guard import LANGUAGE_STYLES, PERSONALITY_MODES, get_personality_config, update_personality_config
         cfg = get_personality_config()
-        mood_box = QComboBox()
-        mood_box.addItems(list(PERSONALITY_MODES))
-        mood_box.setCurrentText(cfg.get("mode", "affectionate"))
-        lang_box = QComboBox()
-        lang_box.addItems(list(LANGUAGE_STYLES))
-        lang_box.setCurrentText(cfg.get("language_style", "hinglish_indian"))
-        isl_chk = QCheckBox("Islamic Greetings & Duas (Assalamu Alaikum, Alhamdulillah, InshaAllah)")
-        isl_chk.setChecked(bool(cfg.get("islamic_greetings", True)))
-        pro_chk = QCheckBox("Proactive Check-ins & Daily Briefing")
-        pro_chk.setChecked(bool(cfg.get("proactive_checkins", True)))
-        home_out = self._mk_out(160)
-        home_out.setPlainText(json.dumps(cfg, indent=2))
-
-        def _save_home():
-            res = update_personality_config(
-                mode=mood_box.currentText(),
-                language_style=lang_box.currentText(),
-                islamic_greetings=isl_chk.isChecked(),
-                proactive_checkins=pro_chk.isChecked(),
-            )
-            home_out.setPlainText("Saved:\n" + json.dumps(res, indent=2))
-
-        l.addWidget(QLabel("Personality Mood:"))
-        l.addWidget(mood_box)
-        l.addWidget(QLabel("Language & Grammar Style:"))
-        l.addWidget(lang_box)
-        l.addWidget(isl_chk)
-        l.addWidget(pro_chk)
-        l.addWidget(self._mk_btn("SAVE COMPANION SETTINGS", _save_home))
-        l.addWidget(home_out, 1)
+        mood = QComboBox(); mood.addItems(list(PERSONALITY_MODES)); mood.setCurrentText(cfg.get("mode", "affectionate"))
+        lang = QComboBox(); lang.addItems(list(LANGUAGE_STYLES)); lang.setCurrentText(cfg.get("language_style", "hinglish_indian"))
+        isl = QCheckBox("Islamic Greetings & Duas"); isl.setChecked(bool(cfg.get("islamic_greetings", True)))
+        pro = QCheckBox("Proactive Check-ins & Daily Briefing"); pro.setChecked(bool(cfg.get("proactive_checkins", True)))
+        o1 = self._out(140); o1.setPlainText(json.dumps(cfg, indent=2))
+        l.addLayout(self._row(QLabel("Mood:"), mood, QLabel("Language:"), lang))
+        l.addLayout(self._row(isl, pro))
+        l.addWidget(self._btn("SAVE COMPANION SETTINGS", lambda: o1.setPlainText(json.dumps(update_personality_config(
+            mode=mood.currentText(), language_style=lang.currentText(),
+            islamic_greetings=isl.isChecked(), proactive_checkins=pro.isChecked()), indent=2))))
+        l.addWidget(o1, 1)
         self._stack.addWidget(p)
 
         # 2. Voice & Communication
-        p, l = self._mk_page("Voice & Communication")
-        v_out = self._mk_out(260)
-
-        def _refresh_voice():
+        p, l = self._page("Voice & Communication")
+        wake_in = self._inp("Wake phrase (e.g. Hey AYAT)"); wake_in.setText(cfg.get("wake_phrase", "Hey AYAT"))
+        o2 = self._out()
+        def _v_ref():
             from core.system_diagnostics import audio_devices_summary
             from core.voice_guard import get_voice_status
-            v_out.setPlainText(json.dumps({"voice_status": get_voice_status(), "audio_devices": audio_devices_summary()}, indent=2))
-
-        def _mute_mic():
+            o2.setPlainText(json.dumps({"voice": get_voice_status(), "audio": audio_devices_summary()}, indent=2))
+        def _v_save():
+            update_personality_config(wake_phrase=wake_in.text().strip() or "Hey AYAT")
+            _v_ref()
+        def _v_mute():
             from core.voice_guard import emergency_mute_mic
-            emergency_mute_mic()
-            _refresh_voice()
-
-        row = QHBoxLayout()
-        row.addWidget(self._mk_btn("REFRESH AUDIO STATUS", _refresh_voice))
-        row.addWidget(self._mk_btn("EMERGENCY MUTE MIC", _mute_mic))
-        l.addLayout(row)
-        l.addWidget(v_out, 1)
-        _refresh_voice()
-        self._stack.addWidget(p)
+            emergency_mute_mic(); _v_ref()
+        l.addLayout(self._row(wake_in, self._btn("SAVE WAKE PHRASE", _v_save)))
+        l.addLayout(self._row(self._btn("REFRESH AUDIO", _v_ref), self._btn("EMERGENCY MUTE MIC", _v_mute)))
+        l.addWidget(o2, 1); _v_ref(); self._stack.addWidget(p)
 
         # 3. Mission Control
-        p, l = self._mk_page("Mission Control — Audit & Routines")
-        mc_out = self._mk_out(280)
-
-        def _refresh_mc():
+        p, l = self._page("Mission Control — Live Audit & Tasks")
+        o3 = self._out()
+        def _mc_ref():
             from core.security_hub import read_recent_audit
-            mc_out.setPlainText(json.dumps(read_recent_audit(20), indent=2))
-
-        l.addWidget(self._mk_btn("REFRESH ACTIVITY & AUDIT LOG", _refresh_mc))
-        l.addWidget(mc_out, 1)
-        _refresh_mc()
-        self._stack.addWidget(p)
+            o3.setPlainText(json.dumps(read_recent_audit(25), indent=2))
+        l.addWidget(self._btn("REFRESH AUDIT & ACTIVITY", _mc_ref))
+        l.addWidget(o3, 1); _mc_ref(); self._stack.addWidget(p)
 
         # 4. Computer & Browser
-        p, l = self._mk_page("Computer & Browser Control")
-        cb_out = self._mk_out(260)
-
-        def _refresh_cb():
+        p, l = self._page("Computer & Browser Permissions")
+        o4 = self._out()
+        def _cb_ref():
             from core.security_hub import get_permissions
-            perms = get_permissions()
-            cb_out.setPlainText(json.dumps({
-                "browser_control_enabled": perms.get("browser_control_enabled"),
-                "screen_capture_enabled": perms.get("screen_capture_enabled"),
-                "file_write_enabled": perms.get("file_write_enabled"),
-                "emergency_stop_active": perms.get("emergency_stop_active"),
-            }, indent=2))
-
-        def _estop():
+            pm = get_permissions()
+            o4.setPlainText(json.dumps({k: pm[k] for k in ("browser_control_enabled", "screen_capture_enabled", "file_write_enabled", "camera_enabled", "emergency_stop_active")}, indent=2))
+        def _cb_tog(k):
+            from core.security_hub import get_permissions, set_permission
+            set_permission(k, not get_permissions().get(k, False)); _cb_ref()
+        def _cb_stop():
             from core.security_hub import trigger_emergency_stop
-            trigger_emergency_stop("Control Center Emergency Stop")
-            _refresh_cb()
-
-        r4 = QHBoxLayout()
-        r4.addWidget(self._mk_btn("REFRESH STATUS", _refresh_cb))
-        r4.addWidget(self._mk_btn("EMERGENCY STOP ALL", _estop))
-        l.addLayout(r4)
-        l.addWidget(cb_out, 1)
-        _refresh_cb()
-        self._stack.addWidget(p)
+            trigger_emergency_stop("Control Center"); _cb_ref()
+        l.addLayout(self._row(
+            self._btn("TOGGLE BROWSER", lambda: _cb_tog("browser_control_enabled")),
+            self._btn("TOGGLE SCREEN", lambda: _cb_tog("screen_capture_enabled")),
+            self._btn("TOGGLE CAMERA", lambda: _cb_tog("camera_enabled")),
+            self._btn("EMERGENCY STOP", _cb_stop),
+        ))
+        l.addWidget(o4, 1); _cb_ref(); self._stack.addWidget(p)
 
         # 5. Knowledge & Books
-        p, l = self._mk_page("Knowledge & Books (SQLite FTS5 + OpenLibrary/Gutenberg)")
-        kb_q = self._mk_input("Search local library or discover books online...")
-        kb_out = self._mk_out(220)
-
-        def _import_doc():
-            fp, _ = QFileDialog.getOpenFileName(self, "Import Document", "", "Documents (*.pdf *.epub *.docx *.txt *.md *.csv *.json)")
+        p, l = self._page("Knowledge & Books (SQLite FTS5 + OpenLibrary/Gutenberg)")
+        kb_in = self._inp("Search query, book title, or doc ID for Obsidian export...")
+        o5 = self._out()
+        def _kb_imp():
+            fp, _ = QFileDialog.getOpenFileName(self, "Import Document", "", "Docs (*.pdf *.epub *.docx *.txt *.md *.csv *.json)")
             if fp:
                 from core.knowledge_library import import_document
-                kb_out.setPlainText(json.dumps(import_document(fp), indent=2))
-
-        def _search_local():
+                o5.setPlainText(json.dumps(import_document(fp), indent=2))
+        def _kb_loc():
             from core.knowledge_library import list_documents, search_library
-            q = kb_q.text().strip()
-            res = search_library(q) if q else list_documents()
-            kb_out.setPlainText(json.dumps(res, indent=2))
-
-        def _search_books():
+            q = kb_in.text().strip()
+            o5.setPlainText(json.dumps(search_library(q) if q else list_documents(), indent=2))
+        def _kb_web():
             from core.knowledge_library import discover_books
-            kb_out.setPlainText(json.dumps(discover_books(kb_q.text().strip()), indent=2))
-
-        r5 = QHBoxLayout()
-        r5.addWidget(self._mk_btn("IMPORT FILE", _import_doc))
-        r5.addWidget(self._mk_btn("SEARCH LOCAL", _search_local))
-        r5.addWidget(self._mk_btn("DISCOVER BOOKS", _search_books))
-        l.addWidget(kb_q)
-        l.addLayout(r5)
-        l.addWidget(kb_out, 1)
-        self._stack.addWidget(p)
+            o5.setPlainText(json.dumps(discover_books(kb_in.text().strip()), indent=2))
+        def _kb_exp():
+            from core.knowledge_library import export_to_obsidian, list_documents
+            docs = list_documents()
+            did = int(kb_in.text()) if kb_in.text().strip().isdigit() else (docs[0]["id"] if docs else 0)
+            o5.setPlainText(json.dumps(export_to_obsidian(did) if did else {"error": "No documents imported"}, indent=2))
+        l.addWidget(kb_in)
+        l.addLayout(self._row(self._btn("IMPORT", _kb_imp), self._btn("SEARCH/LIST", _kb_loc), self._btn("BOOKS", _kb_web), self._btn("OBSIDIAN", _kb_exp)))
+        l.addWidget(o5, 1); _kb_loc(); self._stack.addWidget(p)
 
         # 6. Memory & Preferences
-        p, l = self._mk_page("Memory & Preferences")
-        mem_out = self._mk_out(280)
-
-        def _load_mem():
+        p, l = self._page("Memory & Preferences")
+        mem_k = self._inp("Memory key (e.g. favorite_food)"); mem_v = self._inp("Value (e.g. Biryani)")
+        o6 = self._out()
+        def _m_ref():
             mp = Path(__file__).resolve().parent.parent / "memory" / "memory.json"
-            mem_out.setPlainText(mp.read_text(encoding="utf-8") if mp.exists() else "No memory.json yet.")
-
-        l.addWidget(self._mk_btn("LOAD MEMORY LEDGER", _load_mem))
-        l.addWidget(mem_out, 1)
-        _load_mem()
-        self._stack.addWidget(p)
+            o6.setPlainText(mp.read_text(encoding="utf-8") if mp.exists() else "{}")
+        def _m_add():
+            from memory.memory_manager import update_memory
+            if mem_k.text().strip():
+                update_memory("preferences", mem_k.text().strip(), mem_v.text().strip())
+                _m_ref()
+        l.addLayout(self._row(mem_k, mem_v, self._btn("SAVE FACT", _m_add), self._btn("REFRESH", _m_ref)))
+        l.addWidget(o6, 1); _m_ref(); self._stack.addWidget(p)
 
         # 7. Calendar, Goals & Reminders
-        p, l = self._mk_page("Calendar, Goals & Reminders")
-        cal_out = self._mk_out(280)
-
-        def _load_routines():
+        p, l = self._page("Calendar, Goals & Reminders")
+        rem_in = self._inp("Topic to monitor or reminder note...")
+        o7 = self._out()
+        def _r_ref():
+            from actions.background_monitor import list_monitors
             rp = Path(__file__).resolve().parent.parent / "memory" / "routines.json"
-            cal_out.setPlainText(rp.read_text(encoding="utf-8") if rp.exists() else "No routines saved yet.")
-
-        l.addWidget(self._mk_btn("REFRESH ROUTINES & REMINDERS", _load_routines))
-        l.addWidget(cal_out, 1)
-        _load_routines()
-        self._stack.addWidget(p)
+            o7.setPlainText(json.dumps({"monitors": list_monitors(), "routines_exists": rp.exists()}, indent=2))
+        def _r_add():
+            from actions.background_monitor import add_monitor
+            if rem_in.text().strip():
+                add_monitor(rem_in.text().strip()); _r_ref()
+        l.addLayout(self._row(rem_in, self._btn("ADD MONITOR", _r_add), self._btn("REFRESH", _r_ref)))
+        l.addWidget(o7, 1); _r_ref(); self._stack.addWidget(p)
 
         # 8. Research & Discovery
-        p, l = self._mk_page("Research & Discovery (GitHub REST + DuckDuckGo)")
-        res_q = self._mk_input("Search GitHub repos or web...")
-        res_out = self._mk_out(220)
-
-        def _gh_search():
-            from core.discovery_engine import search_github_repos
-            res_out.setPlainText(json.dumps(search_github_repos(res_q.text().strip()), indent=2))
-
-        def _ddg_search():
-            from core.discovery_engine import search_web_ddg
-            res_out.setPlainText(json.dumps(search_web_ddg(res_q.text().strip()), indent=2))
-
-        r8 = QHBoxLayout()
-        r8.addWidget(self._mk_btn("GITHUB REPOS", _gh_search))
-        r8.addWidget(self._mk_btn("WEB SEARCH", _ddg_search))
-        l.addWidget(res_q)
-        l.addLayout(r8)
-        l.addWidget(res_out, 1)
-        self._stack.addWidget(p)
+        p, l = self._page("Research & Discovery (GitHub REST + Web/RSS)")
+        res_in = self._inp("Query or RSS URL...")
+        o8 = self._out()
+        l.addWidget(res_in)
+        l.addLayout(self._row(
+            self._btn("GITHUB REPOS", lambda: o8.setPlainText(json.dumps(__import__("core.discovery_engine", fromlist=["x"]).search_github_repos(res_in.text().strip()), indent=2))),
+            self._btn("WEB SEARCH", lambda: o8.setPlainText(json.dumps(__import__("core.discovery_engine", fromlist=["x"]).search_web_ddg(res_in.text().strip()), indent=2))),
+            self._btn("FETCH RSS", lambda: o8.setPlainText(json.dumps(__import__("core.discovery_engine", fromlist=["x"]).fetch_rss_feed(res_in.text().strip()), indent=2))),
+        ))
+        l.addWidget(o8, 1); self._stack.addWidget(p)
 
         # 9. Movies & Entertainment
-        p, l = self._mk_page("Movies & Entertainment")
-        mov_q = self._mk_input("Enter movie title...")
-        mov_out = self._mk_out(220)
-
-        def _mov_search():
-            from core.media_concierge import search_movies
-            mov_out.setPlainText(json.dumps(search_movies(mov_q.text().strip()), indent=2))
-
-        l.addWidget(mov_q)
-        l.addWidget(self._mk_btn("FIND MOVIE & STREAMING OPTIONS", _mov_search))
-        l.addWidget(mov_out, 1)
-        self._stack.addWidget(p)
+        p, l = self._page("Movies & Entertainment")
+        mov_in = self._inp("Movie title...")
+        o9 = self._out()
+        l.addLayout(self._row(
+            mov_in,
+            self._btn("SEARCH MOVIES", lambda: o9.setPlainText(json.dumps(__import__("core.media_concierge", fromlist=["x"]).search_movies(mov_in.text().strip()), indent=2))),
+            self._btn("JUSTWATCH", lambda: webbrowser.open(f"https://www.justwatch.com/in/search?q={mov_in.text().strip()}")),
+        ))
+        l.addWidget(o9, 1); self._stack.addWidget(p)
 
         # 10. Social Media
-        p, l = self._mk_page("Social Media Intelligence")
-        soc_q = self._mk_input("Hashtag for Mastodon public monitor (e.g. python)...")
-        soc_out = self._mk_out(220)
-
-        def _soc_fetch():
+        p, l = self._page("Social Media Intelligence")
+        soc_tag = self._inp("Hashtag or topic (e.g. python)"); soc_body = self._inp("Draft post text...")
+        o10 = self._out()
+        def _s_mon():
             from core.social_intelligence import fetch_mastodon_tag
-            soc_out.setPlainText(json.dumps(fetch_mastodon_tag(soc_q.text().strip() or "ai"), indent=2))
-
-        l.addWidget(soc_q)
-        l.addWidget(self._mk_btn("MONITOR PUBLIC HASHTAG", _soc_fetch))
-        l.addWidget(soc_out, 1)
-        self._stack.addWidget(p)
+            o10.setPlainText(json.dumps(fetch_mastodon_tag(soc_tag.text().strip() or "ai"), indent=2))
+        def _s_draft():
+            from core.social_intelligence import add_draft, list_drafts
+            if soc_body.text().strip():
+                add_draft("social", soc_tag.text().strip() or "general", soc_body.text().strip())
+            o10.setPlainText(json.dumps(list_drafts(), indent=2))
+        l.addLayout(self._row(soc_tag, soc_body))
+        l.addLayout(self._row(self._btn("MONITOR HASHTAG", _s_mon), self._btn("SAVE DRAFT", _s_draft), self._btn("LIST DRAFTS", lambda: o10.setPlainText(json.dumps(__import__("core.social_intelligence", fromlist=["x"]).list_drafts(), indent=2)))))
+        l.addWidget(o10, 1); self._stack.addWidget(p)
 
         # 11. Connected Accounts
-        p, l = self._mk_page("Connected Accounts (Least-Privilege Status)")
-        acc_out = self._mk_out(280)
-
-        def _acc_refresh():
-            from core.accounts_hub import get_account_statuses
-            acc_out.setPlainText(json.dumps(get_account_statuses(), indent=2))
-
-        l.addWidget(self._mk_btn("REFRESH ACCOUNT STATUS", _acc_refresh))
-        l.addWidget(acc_out, 1)
-        _acc_refresh()
-        self._stack.addWidget(p)
+        p, l = self._page("Connected Accounts (Token Management)")
+        from core.accounts_hub import PROVIDERS, get_account_statuses, revoke_account_token, set_account_token
+        prov_box = QComboBox(); prov_box.addItems([x["key"] for x in PROVIDERS])
+        tok_in = self._inp("Paste token/API key (stored locally, never shown)..."); tok_in.setEchoMode(QLineEdit.EchoMode.Password)
+        o11 = self._out()
+        def _a_ref(): o11.setPlainText(json.dumps(get_account_statuses(), indent=2))
+        def _a_save(): set_account_token(prov_box.currentText(), tok_in.text()); tok_in.clear(); _a_ref()
+        def _a_rev(): revoke_account_token(prov_box.currentText()); _a_ref()
+        l.addLayout(self._row(prov_box, tok_in))
+        l.addLayout(self._row(self._btn("SAVE TOKEN", _a_save), self._btn("REVOKE TOKEN", _a_rev), self._btn("REFRESH", _a_ref)))
+        l.addWidget(o11, 1); _a_ref(); self._stack.addWidget(p)
 
         # 12. Calling & Mobile Access
-        p, l = self._mk_page("Calling & Mobile Access")
-        mob_out = self._mk_out(260)
-        mob_out.setPlainText(
-            "Mark-LVIII Remote Phone Dashboard is available via the Remote Control button in CONTROLS.\n"
-            "Conventional PSTN / WhatsApp calling requires eligible official API infrastructure."
-        )
-        l.addWidget(self._mk_btn("OPEN LOCAL DASHBOARD IN BROWSER", lambda: webbrowser.open("http://localhost:8765")))
-        l.addWidget(mob_out, 1)
-        self._stack.addWidget(p)
+        p, l = self._page("Calling & Mobile Access (Full-Duplex CallManager)")
+        o12 = self._out()
+        def _c_ref(extra=None):
+            from core.call_manager import CALL_MANAGER, get_call_policy, list_history
+            from core.telecom_adapters import get_telecom_adapters
+            payload = {"call": CALL_MANAGER.snapshot(), "policy": get_call_policy(), "history_count": len(list_history()), "adapters": [a["label"] + (" [ON]" if a["enabled"] else " [OFF]") for a in get_telecom_adapters()]}
+            if extra is not None:
+                payload["action_result"] = extra
+            o12.setPlainText(json.dumps(payload, indent=2))
+        def _c_act(fn): _c_ref(fn())
+        from core.call_manager import CALL_MANAGER, clear_history, list_history
+        l.addLayout(self._row(
+            self._btn("CALL PHONE", lambda: _c_act(lambda: CALL_MANAGER.start_call("outgoing", "Desktop initiated"))),
+            self._btn("ACCEPT", lambda: _c_act(CALL_MANAGER.accept_call)),
+            self._btn("MUTE", lambda: _c_act(CALL_MANAGER.mute)),
+            self._btn("UNMUTE", lambda: _c_act(CALL_MANAGER.unmute)),
+            self._btn("HOLD", lambda: _c_act(CALL_MANAGER.hold)),
+            self._btn("HANG UP", lambda: _c_act(CALL_MANAGER.hang_up)),
+        ))
+        l.addLayout(self._row(
+            self._btn("CALL HISTORY", lambda: o12.setPlainText(json.dumps(list_history(), indent=2))),
+            self._btn("CLEAR HISTORY", lambda: (clear_history(), _c_ref("cleared"))),
+            self._btn("OPEN WEB CALL UI", lambda: webbrowser.open("http://localhost:8765")),
+            self._btn("REFRESH", lambda: _c_ref()),
+        ))
+        l.addWidget(o12, 1); _c_ref(); self._stack.addWidget(p)
 
         # 13. Nearby Information & Alerts
-        p, l = self._mk_page("Nearby Information & Alerts (Open-Meteo + OSM)")
-        city_q = self._mk_input("City name (e.g. Kolkata, Delhi, Mumbai)...")
-        nb_out = self._mk_out(220)
-
-        def _nb_check():
-            from core.nearby_alerts import fetch_city_weather
-            nb_out.setPlainText(json.dumps(fetch_city_weather(city_q.text().strip() or "Kolkata"), indent=2))
-
-        l.addWidget(city_q)
-        l.addWidget(self._mk_btn("FETCH LOCAL WEATHER & FORECAST", _nb_check))
-        l.addWidget(nb_out, 1)
-        self._stack.addWidget(p)
+        p, l = self._page("Nearby Info & Alerts (Weather + Google News + YouTube + Instagram)")
+        from core.nearby_alerts import get_alerts_config
+        city_in = self._inp("City (e.g. Kolkata, Delhi, Mumbai)...")
+        city_in.setText(get_alerts_config().get("city", "Kolkata"))
+        s_w = QCheckBox("Weather"); s_w.setChecked(True)
+        s_n = QCheckBox("Google News"); s_n.setChecked(True)
+        s_y = QCheckBox("YouTube"); s_y.setChecked(True)
+        s_i = QCheckBox("Instagram"); s_i.setChecked(True)
+        o13 = self._out()
+        o13.setPlainText("Click FETCH or open this tab to load live nearby news, weather, YouTube & Instagram updates...")
+        def _nb_go(push_hud=False):
+            import threading
+            from PyQt6.QtCore import QTimer
+            from core.nearby_alerts import fetch_nearby_news_and_alerts, save_alerts_config
+            c = city_in.text().strip() or "Kolkata"
+            ac = get_alerts_config(); ac["city"] = c; save_alerts_config(ac)
+            o13.setPlainText(f"Loading live nearby news & alerts for {c}...")
+            def _work():
+                res = fetch_nearby_news_and_alerts(c)
+                txt = res.get("digest") or json.dumps(res, indent=2)
+                def _apply():
+                    try:
+                        o13.setPlainText(txt)
+                        if push_hud and self.window() is not None and hasattr(self.window(), "_content_sig"):
+                            self.window()._content_sig.emit(f"NEWS — {c} Nearby & Alerts", txt)
+                    except RuntimeError:
+                        pass
+                QTimer.singleShot(0, _apply)
+            threading.Thread(target=_work, daemon=True).start()
+        l.addLayout(self._row(s_w, s_n, s_y, s_i))
+        l.addLayout(self._row(city_in, self._btn("FETCH NEARBY", lambda: _nb_go(False)), self._btn("SHOW IN HUD NEWS", lambda: _nb_go(True))))
+        l.addWidget(o13, 1); self._stack.addWidget(p)
+        self._nav.currentRowChanged.connect(lambda idx: _nb_go(False) if idx == 12 and "Click FETCH" in o13.toPlainText() else None)
 
         # 14. Tools & MCP Management
-        p, l = self._mk_page("Tools & MCP Server Registry")
-        mcp_out = self._mk_out(280)
-
-        def _mcp_refresh():
+        p, l = self._page("Tools & MCP Server Registry")
+        m_name = self._inp("Name (e.g. github)"); m_ep = self._inp("Command/URL (e.g. npx -y @modelcontextprotocol/server-github)")
+        o14 = self._out()
+        def _m_ref2():
             from core.mcp_registry import list_servers, sdk_available
-            mcp_out.setPlainText(json.dumps({"mcp_sdk_installed": sdk_available(), "servers": list_servers()}, indent=2))
-
-        l.addWidget(self._mk_btn("REFRESH MCP REGISTRY", _mcp_refresh))
-        l.addWidget(mcp_out, 1)
-        _mcp_refresh()
-        self._stack.addWidget(p)
+            o14.setPlainText(json.dumps({"sdk_installed": sdk_available(), "servers": list_servers()}, indent=2))
+        def _m_add2():
+            from core.mcp_registry import register_server
+            register_server(m_name.text().strip(), "stdio", m_ep.text().strip(), approved=True); _m_ref2()
+        def _m_hc():
+            from core.mcp_registry import health_check_server
+            o14.setPlainText(json.dumps(health_check_server(m_name.text().strip()), indent=2))
+        def _m_del():
+            from core.mcp_registry import remove_server
+            remove_server(m_name.text().strip()); _m_ref2()
+        l.addLayout(self._row(m_name, m_ep))
+        l.addLayout(self._row(self._btn("REGISTER (APPROVED)", _m_add2), self._btn("HEALTH CHECK", _m_hc), self._btn("REMOVE", _m_del), self._btn("REFRESH", _m_ref2)))
+        l.addWidget(o14, 1); _m_ref2(); self._stack.addWidget(p)
 
         # 15. Automatic Improvements (OODA)
-        p, l = self._mk_page("Automatic Improvements (OODA Loop + Upstream Sync)")
-        ooda_out = self._mk_out(260)
-
-        def _run_ooda():
-            from core.ooda_improver import run_ooda_cycle
-            ooda_out.setPlainText(json.dumps(run_ooda_cycle(apply_model_upgrade=True), indent=2))
-
-        l.addWidget(self._mk_btn("RUN OODA CHECK & MODEL UPGRADE", _run_ooda))
-        l.addWidget(ooda_out, 1)
-        self._stack.addWidget(p)
+        p, l = self._page("Automatic Improvements (OODA + Upstream Sync)")
+        o15 = self._out()
+        l.addLayout(self._row(
+            self._btn("RUN OODA & MODEL UPGRADE", lambda: o15.setPlainText(json.dumps(__import__("core.ooda_improver", fromlist=["x"]).run_ooda_cycle(True), indent=2))),
+            self._btn("CHECK UPSTREAM MARK-LVIII", lambda: o15.setPlainText(json.dumps(__import__("core.upgrader", fromlist=["x"]).check_upstream_updates(True), indent=2))),
+            self._btn("HISTORY", lambda: o15.setPlainText(json.dumps(__import__("core.ooda_improver", fromlist=["x"]).get_history(), indent=2))),
+        ))
+        l.addWidget(o15, 1); self._stack.addWidget(p)
 
         # 16. Security & Permissions
-        p, l = self._mk_page("Security, Permissions & Brain Integrity")
-        sec_out = self._mk_out(260)
-
-        def _sec_refresh():
-            from core.security_hub import get_permissions, verify_brain_integrity
-            sec_out.setPlainText(json.dumps({"permissions": get_permissions(), "brain_integrity": verify_brain_integrity()}, indent=2))
-
-        def _sec_reset():
-            from core.security_hub import reset_emergency_stop
-            reset_emergency_stop()
-            _sec_refresh()
-
-        r16 = QHBoxLayout()
-        r16.addWidget(self._mk_btn("VERIFY BRAIN & PERMISSIONS", _sec_refresh))
-        r16.addWidget(self._mk_btn("RESET EMERGENCY STOP", _sec_reset))
-        l.addLayout(r16)
-        l.addWidget(sec_out, 1)
-        _sec_refresh()
-        self._stack.addWidget(p)
+        p, l = self._page("Security, Permissions & Brain Integrity")
+        from core.security_hub import DEFAULT_PERMISSIONS, get_permissions, reset_emergency_stop, set_permission, trigger_emergency_stop, verify_brain_integrity
+        perm_box = QComboBox(); perm_box.addItems(list(DEFAULT_PERMISSIONS.keys()))
+        o16 = self._out()
+        def _s_ref(): o16.setPlainText(json.dumps({"permissions": get_permissions(), "brain": verify_brain_integrity()}, indent=2))
+        l.addLayout(self._row(
+            perm_box,
+            self._btn("ENABLE", lambda: (set_permission(perm_box.currentText(), True), _s_ref())),
+            self._btn("DISABLE", lambda: (set_permission(perm_box.currentText(), False), _s_ref())),
+            self._btn("EMERGENCY STOP", lambda: (trigger_emergency_stop("UI"), _s_ref())),
+            self._btn("RESET", lambda: (reset_emergency_stop(), _s_ref())),
+        ))
+        l.addWidget(o16, 1); _s_ref(); self._stack.addWidget(p)
 
         # 17. System Diagnostics
-        p, l = self._mk_page("System Diagnostics (Live RAM / CPU / Disk / Deps)")
-        diag_out = self._mk_out(280)
-
-        def _diag_run():
-            from core.system_diagnostics import full_diagnostics
-            diag_out.setPlainText(json.dumps(full_diagnostics(), indent=2))
-
-        l.addWidget(self._mk_btn("MEASURE SYSTEM & DIAGNOSTICS", _diag_run))
-        l.addWidget(diag_out, 1)
-        _diag_run()
-        self._stack.addWidget(p)
+        p, l = self._page("System Diagnostics (Live RAM / CPU / Disk / Deps)")
+        o17 = self._out()
+        def _d_ref(): o17.setPlainText(json.dumps(__import__("core.system_diagnostics", fromlist=["x"]).full_diagnostics(), indent=2))
+        l.addLayout(self._row(
+            self._btn("MEASURE DIAGNOSTICS", _d_ref),
+            self._btn("PRUNE OLD BACKUPS", lambda: o17.setPlainText(json.dumps(__import__("core.system_diagnostics", fromlist=["x"]).prune_storage(), indent=2))),
+        ))
+        l.addWidget(o17, 1); _d_ref(); self._stack.addWidget(p)
 
         # 18. Backup & Recovery
-        p, l = self._mk_page("Backup & Recovery")
-        bk_out = self._mk_out(260)
-
-        def _bk_list():
-            from core.backup_manager import list_backups
-            bk_out.setPlainText(json.dumps(list_backups(), indent=2))
-
-        def _bk_create():
-            from core.backup_manager import create_backup
-            res = create_backup(label="hub")
-            bk_out.setPlainText(json.dumps(res, indent=2))
-
-        r18 = QHBoxLayout()
-        r18.addWidget(self._mk_btn("CREATE VERIFIED BACKUP", _bk_create))
-        r18.addWidget(self._mk_btn("LIST BACKUPS", _bk_list))
-        l.addLayout(r18)
-        l.addWidget(bk_out, 1)
-        _bk_list()
-        self._stack.addWidget(p)
+        p, l = self._page("Backup & Recovery")
+        o18 = self._out()
+        def _b_list(): o18.setPlainText(json.dumps(__import__("core.backup_manager", fromlist=["x"]).list_backups(), indent=2))
+        def _b_val():
+            bks = __import__("core.backup_manager", fromlist=["x"]).list_backups()
+            o18.setPlainText(json.dumps(__import__("core.backup_manager", fromlist=["x"]).validate_backup(bks[0]["path"]) if bks else {"error": "No backups"}, indent=2))
+        def _b_res():
+            bks = __import__("core.backup_manager", fromlist=["x"]).list_backups()
+            o18.setPlainText(json.dumps(__import__("core.backup_manager", fromlist=["x"]).restore_backup(bks[0]["path"]) if bks else {"error": "No backups"}, indent=2))
+        l.addLayout(self._row(
+            self._btn("CREATE BACKUP", lambda: o18.setPlainText(json.dumps(__import__("core.backup_manager", fromlist=["x"]).create_backup("hub"), indent=2))),
+            self._btn("LIST", _b_list),
+            self._btn("VALIDATE LATEST", _b_val),
+            self._btn("RESTORE LATEST", _b_res),
+        ))
+        l.addWidget(o18, 1); _b_list(); self._stack.addWidget(p)

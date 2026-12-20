@@ -51,9 +51,6 @@ def search_github_repos(query: str, limit: int = 5) -> dict[str, Any]:
 def search_web_ddg(query: str, limit: int = 5) -> dict[str, Any]:
     try:
         from ddgs import DDGS
-    except ImportError:
-        return {"ok": False, "error": "ddgs package not installed (use existing web_search or pip install ddgs).", "results": []}
-    try:
         with DDGS() as ddgs:
             items = list(ddgs.text(query, max_results=limit))
         results = [
@@ -66,9 +63,23 @@ def search_web_ddg(query: str, limit: int = 5) -> dict[str, Any]:
         ]
         return {
             "ok": True,
+            "source": "ddgs",
             "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
             "results": results,
             "wrapped": wrap_untrusted("duckduckgo", json.dumps(results)),
+        }
+    except ImportError:
+        # Zero-dependency fallback via Bing News / Google News RSS
+        q_enc = urllib.parse.quote_plus(str(query or "").strip())
+        rss = fetch_rss_feed(f"https://www.bing.com/news/search?q={q_enc}&format=rss", limit=limit)
+        entries = rss.get("entries") or []
+        results = [{"title": e.get("title", ""), "url": e.get("link", ""), "snippet": e.get("pubDate", "")} for e in entries]
+        return {
+            "ok": bool(results),
+            "source": "bing_news_rss_fallback",
+            "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "results": results,
+            "wrapped": wrap_untrusted("rss_search", json.dumps(results)),
         }
     except Exception as e:
         return {"ok": False, "error": str(e), "results": []}

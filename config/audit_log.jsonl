@@ -63,3 +63,108 @@
 {"ts": "2026-12-20T15:58:07Z", "action": "call_start", "status": "ok", "details": {"call_id": "call-bd7f8f38c699", "direction": "incoming", "reason": "API test"}}
 {"ts": "2026-12-20T15:58:07Z", "action": "call_accept", "status": "ok", "details": {"call_id": "call-bd7f8f38c699"}}
 {"ts": "2026-12-20T15:58:07Z", "action": "call_hangup", "status": "ok", "details": {"call_id": "call-bd7f8f38c699", "reason": "Completed"}}
+{"ts": "2026-12-20T15:58:57Z", "action": "backup_create", "status": "ok", "details": {"file": "ayat-backup-20261220-212857-deep-audit.zip", "count": 8}}
+{"ts": "2026-12-20T16:01:07Z", "action": "emergency_stop", "status": "ok", "details": {"reason": "test"}}
+{"ts": "2026-12-20T16:01:07Z", "action": "emergency_stop_reset", "status": "ok", "details": {}}
+{"ts": "2026-12-20T16:01:07Z", "action": "test_secret", "status": "ok", "details": {"api_key": "***REDACTED***", "note": "safe"}}
+{"ts": "2026-12-20T16:01:07Z", "action": "backup_create", "status": "ok", "details": {"file": "ayat-backup-20261220-213107-test.zip", "count": 8}}
+{"ts": "2026-12-20T16:01:08Z", "action": "knowledge_import", "status": "ok", "details": {"title": "AYAT Test Note", "words": 11, "chapters": 1}}
+{"ts": "2026-12-20T16:01:08Z", "action": "voiceprint_enrolled", "status": "ok", "details": {"dims": 32}}
+{"ts": "2026-12-20T16:01:08Z", "action": "mcp_register", "status": "ok", "details": {"name": "test_srv", "transport": "stdio", "approved": false}}
+{"ts": "2026-12-20T16:01:08Z", "action": "mcp_remove", "status": "ok", "details": {"name": "test_srv"}}
+{"ts": "2026-12-20T16:01:08Z", "action": "permission_change", "status": "ok", "details": {"key": "***REDACTED***", "value": false}}
+{"ts": "2026-12-20T16:01:10Z", "action": "ooda_cycle", "status": "ok", "details": {"brain_intact": true, "rolled_back": false}}
+{"ts": "2026-12-20T16:01:10Z", "action": "call_start", "status": "ok", "details": {"call_id": "call-3394d73f009c", "direction": "incoming", "reason": "Test call"}}
+{"ts": "2026-12-20T16:01:10Z", "action": "call_accept", "status": "ok", "details": {"call_id": "call-3394d73f009c"}}
+{"ts": "2026-12-20T16:01:10Z", "action": "call_hangup", "status": "ok", "details": {"call_id": "call-3394d73f009c", "reason": "Completed"}}
+{"ts": "2026-12-20T16:01:10Z", "action": "call_start", "status": "ok", "details": {"call_id": "call-c7910758e6ee", "direction": "outgoing", "reason": "Reminder call"}}
+{"ts": "2026-12-20T16:01:10Z", "action": "call_reject", "status": "ok", "details": {"call_id": "call-c7910758e6ee", "reason": "Rejected"}}
+{"ts": "2026-12-20T16:01:10Z", "action": "call_start", "status": "ok", "details": {"call_id": "call-8647675240ee", "direction": "outgoing", "reason": "Callback test"}}
+{"ts": "2026-12-20T16:01:10Z", "action": "emergency_stop", "status": "ok", "details": {"reason": "CallManager emergency stop"}}
+{"ts": "2026-12-20T16:01:10Z", "action": "emergency_stop_reset", "status": "ok", "details": {}}
+{"ts": "2026-12-20T16:01:10Z", "action": "call_policy_update", "status": "ok", "details": {"ring_timeout_sec": 25}}
+{"ts": "2026-12-20T16:01:11Z", "action": "call_start", "status": "ok", "details": {"call_id": "call-9853b29c6ee5", "direction": "incoming", "reason": "API test"}}
+{"ts": "2026-12-20T16:01:11Z", "action": "call_accept", "status": "ok", "details": {"call_id": "call-9853b29c6ee5"}}
+{"ts": "2026-12-20T16:01:11Z", "action": "call_hangup", "status": "ok", "details": {"call_id": "call-9853b29c6ee5", "reason": "Completed"}}
+{"ts": "2026-12-20T16:06:01Z", "action": "emergency_stop", "status": "ok", "details": {"reason": "test"}}
+{"ts": "2026-12-20T16:06:01Z", "action": "emergency_stop_reset", "status": "ok", "details": {}}
+{"ts": "2026-12-20T16:06:01Z", "action": "test_secret", "status": "ok", "details": {"api_key": "***REDACTED***", "note": "safe"}}
+{"ts": "2026-12-20T16:06:01Z", "action": "backup_create", "status": "ok", "details": {"file": "ayat-backup-20261220-213601-test.zip", "count": 8}}
+{"ts": "2026-12-20T16:06:01Z", "action": "knowledge_import", "status": "ok", "details": {"title": "AYAT Test Note", "words": 11, "chapters": 1}}
+{"ts": "2026-12-20T16:06:01Z", "action": "voiceprint_enrolled", "status": "ok", "details": {"dims": 32}}
+{"ts": "2026-12-20T16:06:01Z", "action": "mcp_register", "status": "ok", "details": {"name": "test_srv", "transport": "stdio", "approved": false}}
+{"ts": "2026-12-20T16:06:01Z", "action": "mcp_remove", "status": "ok", "details": {"name": "test_srv"}}
+{"ts": "2026-12-20T16:06:01Z", "action": "permission_change", "status": "ok", "details": {"key": "***REDACTED***", "value": false}}
+{"ts": "2026-12-20T16:06:03Z", "action": "ooda_cycle", "status": "ok", "details": {"brain_intact": true, "rolled_back": false}}
+{"ts": "2026-12-20T16:06:04Z", "action": "call_start", "status": "ok", "details": {"call_id": "call-026f63143958", "direction": "incoming", "reason": "Test call"}}
+{"ts": "2026-12-20T16:06:04Z", "action": "call_accept", "status": "ok", "details": {"call_id": "call-026f63143958"}}
+{"ts": "2026-12-20T16:06:04Z", "action": "call_hangup", "status": "ok", "details": {"call_id": "call-026f63143958", "reason": "Completed"}}
+{"ts": "2026-12-20T16:06:04Z", "action": "call_start", "status": "ok", "details": {"call_id": "call-16b59ac394ae", "direction": "outgoing", "reason": "Reminder call"}}
+{"ts": "2026-12-20T16:06:04Z", "action": "call_reject", "status": "ok", "details": {"call_id": "call-16b59ac394ae", "reason": "Rejected"}}
+{"ts": "2026-12-20T16:06:04Z", "action": "call_start", "status": "ok", "details": {"call_id": "call-0eb544db4dfe", "direction": "outgoing", "reason": "Callback test"}}
+{"ts": "2026-12-20T16:06:04Z", "action": "emergency_stop", "status": "ok", "details": {"reason": "CallManager emergency stop"}}
+{"ts": "2026-12-20T16:06:04Z", "action": "emergency_stop_reset", "status": "ok", "details": {}}
+{"ts": "2026-12-20T16:06:04Z", "action": "call_policy_update", "status": "ok", "details": {"ring_timeout_sec": 25}}
+{"ts": "2026-12-20T16:06:05Z", "action": "call_start", "status": "ok", "details": {"call_id": "call-2a16e0b7902f", "direction": "incoming", "reason": "API test"}}
+{"ts": "2026-12-20T16:06:05Z", "action": "call_accept", "status": "ok", "details": {"call_id": "call-2a16e0b7902f"}}
+{"ts": "2026-12-20T16:06:05Z", "action": "call_hangup", "status": "ok", "details": {"call_id": "call-2a16e0b7902f", "reason": "Completed"}}
+{"ts": "2026-12-20T16:07:27Z", "action": "emergency_stop", "status": "ok", "details": {"reason": "test"}}
+{"ts": "2026-12-20T16:07:27Z", "action": "emergency_stop_reset", "status": "ok", "details": {}}
+{"ts": "2026-12-20T16:07:27Z", "action": "test_secret", "status": "ok", "details": {"api_key": "***REDACTED***", "note": "safe"}}
+{"ts": "2026-12-20T16:07:27Z", "action": "backup_create", "status": "ok", "details": {"file": "ayat-backup-20261220-213727-test.zip", "count": 8}}
+{"ts": "2026-12-20T16:07:27Z", "action": "knowledge_import", "status": "ok", "details": {"title": "AYAT Test Note", "words": 11, "chapters": 1}}
+{"ts": "2026-12-20T16:07:27Z", "action": "voiceprint_enrolled", "status": "ok", "details": {"dims": 32}}
+{"ts": "2026-12-20T16:07:27Z", "action": "mcp_register", "status": "ok", "details": {"name": "test_srv", "transport": "stdio", "approved": false}}
+{"ts": "2026-12-20T16:07:27Z", "action": "mcp_remove", "status": "ok", "details": {"name": "test_srv"}}
+{"ts": "2026-12-20T16:07:27Z", "action": "permission_change", "status": "ok", "details": {"key": "***REDACTED***", "value": false}}
+{"ts": "2026-12-20T16:07:28Z", "action": "ooda_cycle", "status": "ok", "details": {"brain_intact": true, "rolled_back": false}}
+{"ts": "2026-12-20T16:07:28Z", "action": "call_start", "status": "ok", "details": {"call_id": "call-f9fef329233c", "direction": "incoming", "reason": "Test call"}}
+{"ts": "2026-12-20T16:07:28Z", "action": "call_accept", "status": "ok", "details": {"call_id": "call-f9fef329233c"}}
+{"ts": "2026-12-20T16:07:28Z", "action": "call_hangup", "status": "ok", "details": {"call_id": "call-f9fef329233c", "reason": "Completed"}}
+{"ts": "2026-12-20T16:07:28Z", "action": "call_start", "status": "ok", "details": {"call_id": "call-c2e934628ec8", "direction": "outgoing", "reason": "Reminder call"}}
+{"ts": "2026-12-20T16:07:28Z", "action": "call_reject", "status": "ok", "details": {"call_id": "call-c2e934628ec8", "reason": "Rejected"}}
+{"ts": "2026-12-20T16:07:28Z", "action": "call_start", "status": "ok", "details": {"call_id": "call-e0fe1922abbb", "direction": "outgoing", "reason": "Callback test"}}
+{"ts": "2026-12-20T16:07:28Z", "action": "emergency_stop", "status": "ok", "details": {"reason": "CallManager emergency stop"}}
+{"ts": "2026-12-20T16:07:28Z", "action": "emergency_stop_reset", "status": "ok", "details": {}}
+{"ts": "2026-12-20T16:07:28Z", "action": "call_policy_update", "status": "ok", "details": {"ring_timeout_sec": 25}}
+{"ts": "2026-12-20T16:07:29Z", "action": "call_start", "status": "ok", "details": {"call_id": "call-913fe4bd1eaa", "direction": "incoming", "reason": "API test"}}
+{"ts": "2026-12-20T16:07:29Z", "action": "call_accept", "status": "ok", "details": {"call_id": "call-913fe4bd1eaa"}}
+{"ts": "2026-12-20T16:07:29Z", "action": "call_hangup", "status": "ok", "details": {"call_id": "call-913fe4bd1eaa", "reason": "Completed"}}
+{"ts": "2026-12-20T16:10:14Z", "action": "backup_create", "status": "ok", "details": {"file": "ayat-backup-20261220-214014-pre-ooda.zip", "count": 8}}
+{"ts": "2026-12-20T16:10:15Z", "action": "ooda_cycle", "status": "ok", "details": {"brain_intact": true, "rolled_back": false}}
+{"ts": "2026-12-20T16:10:34Z", "action": "emergency_stop", "status": "ok", "details": {"reason": "test"}}
+{"ts": "2026-12-20T16:10:34Z", "action": "emergency_stop_reset", "status": "ok", "details": {}}
+{"ts": "2026-12-20T16:10:34Z", "action": "test_secret", "status": "ok", "details": {"api_key": "***REDACTED***", "note": "safe"}}
+{"ts": "2026-12-20T16:10:34Z", "action": "backup_create", "status": "ok", "details": {"file": "ayat-backup-20261220-214034-test.zip", "count": 8}}
+{"ts": "2026-12-20T16:10:34Z", "action": "knowledge_import", "status": "ok", "details": {"title": "AYAT Test Note", "words": 11, "chapters": 1}}
+{"ts": "2026-12-20T16:10:34Z", "action": "voiceprint_enrolled", "status": "ok", "details": {"dims": 32}}
+{"ts": "2026-12-20T16:10:34Z", "action": "mcp_register", "status": "ok", "details": {"name": "test_srv", "transport": "stdio", "approved": false}}
+{"ts": "2026-12-20T16:10:34Z", "action": "mcp_remove", "status": "ok", "details": {"name": "test_srv"}}
+{"ts": "2026-12-20T16:10:34Z", "action": "permission_change", "status": "ok", "details": {"key": "***REDACTED***", "value": false}}
+{"ts": "2026-12-20T16:10:34Z", "action": "ooda_cycle", "status": "ok", "details": {"brain_intact": true, "rolled_back": false}}
+{"ts": "2026-12-20T16:10:36Z", "action": "call_start", "status": "ok", "details": {"call_id": "call-fdd92042e6a4", "direction": "incoming", "reason": "Test call"}}
+{"ts": "2026-12-20T16:10:36Z", "action": "call_accept", "status": "ok", "details": {"call_id": "call-fdd92042e6a4"}}
+{"ts": "2026-12-20T16:10:36Z", "action": "call_hangup", "status": "ok", "details": {"call_id": "call-fdd92042e6a4", "reason": "Completed"}}
+{"ts": "2026-12-20T16:10:36Z", "action": "call_start", "status": "ok", "details": {"call_id": "call-17c8b58a96ec", "direction": "outgoing", "reason": "Reminder call"}}
+{"ts": "2026-12-20T16:10:36Z", "action": "call_reject", "status": "ok", "details": {"call_id": "call-17c8b58a96ec", "reason": "Rejected"}}
+{"ts": "2026-12-20T16:10:36Z", "action": "call_start", "status": "ok", "details": {"call_id": "call-2823e3f082eb", "direction": "outgoing", "reason": "Callback test"}}
+{"ts": "2026-12-20T16:10:36Z", "action": "emergency_stop", "status": "ok", "details": {"reason": "CallManager emergency stop"}}
+{"ts": "2026-12-20T16:10:36Z", "action": "emergency_stop_reset", "status": "ok", "details": {}}
+{"ts": "2026-12-20T16:10:36Z", "action": "call_policy_update", "status": "ok", "details": {"ring_timeout_sec": 25}}
+{"ts": "2026-12-20T16:10:37Z", "action": "call_start", "status": "ok", "details": {"call_id": "call-a62f75a23705", "direction": "incoming", "reason": "API test"}}
+{"ts": "2026-12-20T16:10:37Z", "action": "call_accept", "status": "ok", "details": {"call_id": "call-a62f75a23705"}}
+{"ts": "2026-12-20T16:10:37Z", "action": "call_hangup", "status": "ok", "details": {"call_id": "call-a62f75a23705", "reason": "Completed"}}
+{"ts": "2026-12-20T16:11:41Z", "action": "emergency_stop_reset", "status": "ok", "details": {}}
+{"ts": "2026-12-20T16:13:18Z", "action": "emergency_stop", "status": "ok", "details": {"reason": "test"}}
+{"ts": "2026-12-20T16:13:18Z", "action": "emergency_stop_reset", "status": "ok", "details": {}}
+{"ts": "2026-12-20T16:13:18Z", "action": "test_secret", "status": "ok", "details": {"api_key": "***REDACTED***", "note": "safe"}}
+{"ts": "2026-12-20T16:13:18Z", "action": "backup_create", "status": "ok", "details": {"file": "ayat-backup-20261220-214318-test.zip", "count": 8}}
+{"ts": "2026-12-20T16:13:18Z", "action": "knowledge_import", "status": "ok", "details": {"title": "AYAT Test Note", "words": 11, "chapters": 1}}
+{"ts": "2026-12-20T16:13:18Z", "action": "voiceprint_enrolled", "status": "ok", "details": {"dims": 32}}
+{"ts": "2026-12-20T16:13:18Z", "action": "mcp_register", "status": "ok", "details": {"name": "test_srv", "transport": "stdio", "approved": false}}
+{"ts": "2026-12-20T16:13:18Z", "action": "mcp_remove", "status": "ok", "details": {"name": "test_srv"}}
+{"ts": "2026-12-20T16:13:18Z", "action": "permission_change", "status": "ok", "details": {"key": "***REDACTED***", "value": false}}
+{"ts": "2026-12-20T16:13:20Z", "action": "ooda_cycle", "status": "ok", "details": {"brain_intact": true, "rolled_back": false}}
+{"ts": "2026-12-20T16:14:36Z", "action": "personality_update", "status": "ok", "details": {"wake_phrase": "Hey AYAT"}}
+{"ts": "2026-12-20T16:14:39Z", "action": "permission_change", "status": "ok", "details": {"key": "***REDACTED***", "value": false}}
+{"ts": "2026-12-20T16:14:39Z", "action": "emergency_mic_mute", "status": "ok", "details": {}}

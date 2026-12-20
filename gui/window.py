@@ -2392,7 +2392,7 @@ class MainWindow(QMainWindow):
         self._fs_btn.clicked.connect(self._toggle_fullscreen)
         dock.finish()
         self._status_strip = dock
-        dock.set_right("F4 MUTE  ·  F11 FULLSCREEN  ·  ESC INTERRUPT")
+        dock.set_right("F4 MUTE · F11 FULL · ESC STOP")
         self._refresh_status_strip()
         return dock
 

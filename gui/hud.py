@@ -300,6 +300,10 @@ class HudCanvas(QWidget):
         return pm
 
     def _step(self):
+        # Suspend animation & rendering completely when hidden or minimised
+        win = self.window()
+        if not self.isVisible() or (win is not None and win.isMinimized()):
+            return
         self._tick += 1
         now = time.time()
 
@@ -370,8 +374,13 @@ class HudCanvas(QWidget):
                               v_hop=(sched[2] if sched is not None else 0.02))
         else:
             if self._reactor is not None:
+                from gui.look import LOOK
+                spd = max(0.1, float(LOOK.get("anim_speed", 65)) / 65.0)
+                if LOOK.get("perf_mode", "balanced") == "low_power":
+                    spd *= 0.6
                 self._reactor.step(dt, self.speaking,
-                                   self.state in ("THINKING", "PROCESSING"), self.muted)
+                                   self.state in ("THINKING", "PROCESSING"), self.muted,
+                                   speed_mult=spd, motion_scale=LOOK.motion)
             # Fallback core: slow "breathing" base target, lifted by the level.
             if now - self._last_t > (0.12 if self.speaking else 0.5):
                 if self.speaking:
@@ -415,8 +424,12 @@ class HudCanvas(QWidget):
         self._paint_tick = (self._paint_tick + 1) % 6
         active = (self.speaking or amp > 0.02
                   or self.state in ("THINKING", "PROCESSING"))
-        if _blinked or (self._paint_tick % 2 == 0 if active
-                        else self._paint_tick % 3 == 0):
+        from gui.look import LOOK as _LK
+        if _LK.get("perf_mode", "balanced") == "low_power":
+            should_paint = _blinked or (self._paint_tick % 5 == 0)
+        else:
+            should_paint = _blinked or (self._paint_tick % 2 == 0 if active else self._paint_tick % 3 == 0)
+        if should_paint:
             # Nothing is on screen when the window is hidden or minimised, so
             # rendering the avatar into it is pure waste — and this app is meant
             # to sit running all day. The animation state above keeps stepping,
@@ -465,8 +478,19 @@ class HudCanvas(QWidget):
         main, acc = self._core_colours()
         amp = self._amp_disp
         live = (self.speaking or amp > 0.04) and not self.muted
-        self._reactor.paint(p, cx, cy, r, main, acc, qcol(C.WHITE), amp, live,
-                            self._assistant_name or "")
+        from gui.look import LOOK
+        q_on = bool(LOOK.get("quantum_reactor", True)) and LOOK.get("perf_mode", "balanced") != "low_power"
+        self._reactor.paint(
+            p, cx, cy, r, main, acc, qcol(C.WHITE), amp, live,
+            self._assistant_name or "",
+            quantum=q_on,
+            particle_density=max(0.1, float(LOOK.get("particle_density", 70)) / 100.0),
+            orbital_complexity=max(0.1, float(LOOK.get("orbital_complexity", 75)) / 100.0),
+            audio_sensitivity=max(0.1, float(LOOK.get("audio_sensitivity", 70)) / 100.0),
+            glow_scale=LOOK.glow,
+            parallax=self._par if LOOK.get("parallax", True) else (0.0, 0.0),
+            state=self.state,
+        )
 
     def set_readouts(self, cpu: float, mem: float, net: str) -> None:
         """The computer's state for the arcs around the core (the window's

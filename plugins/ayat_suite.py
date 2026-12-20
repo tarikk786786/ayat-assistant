@@ -15,12 +15,16 @@ PLUGIN = {
         "'discover_books' (OpenLibrary & Project Gutenberg), "
         "'import_doc' (import PDF/EPUB/DOCX/TXT/MD/CSV/JSON path), "
         "'weather_alerts' (selected-city weather & alerts), "
+        "'nearby_news' (show nearby weather, local news RSS, YouTube & Instagram discovery in HUD News panel), "
         "'search_movies' (movie/streaming lookup), "
         "'github_discover' (GitHub repository discovery), "
         "'diagnostics' (RAM/CPU/disk/brain integrity), "
         "'backup_now' (create verified backup), "
         "'emergency_stop' (disable mic/camera immediately), "
-        "'ooda_check' (run OODA self-improvement check)."
+        "'ooda_check' (run OODA self-improvement check), "
+        "'start_call' / 'hangup_call' / 'call_history' (two-way calling control), "
+        "'social_monitor' (public Mastodon hashtag trends), "
+        "'list_mcp' (registered MCP servers)."
     ),
     "parameters": {
         "type": "OBJECT",
@@ -69,6 +73,14 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             res = fetch_city_weather(query or None)
             return json.dumps(res, ensure_ascii=False)
 
+        if action == "nearby_news":
+            from core.nearby_alerts import fetch_nearby_news_and_alerts
+            res = fetch_nearby_news_and_alerts(query or None)
+            if player is not None and res.get("digest"):
+                player.show_content(f"NEWS — {res.get('city', 'Nearby')} Alerts", res["digest"])
+                player.write_log(f"SYS: Nearby news & alerts loaded for {res.get('city')}.")
+            return res.get("digest", json.dumps(res, ensure_ascii=False))[:1200]
+
         if action == "search_movies":
             from core.media_concierge import search_movies
             res = search_movies(query)
@@ -103,6 +115,26 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             from core.ooda_improver import run_ooda_cycle
             res = run_ooda_cycle(apply_model_upgrade=True)
             return json.dumps(res, ensure_ascii=False)
+
+        if action == "start_call":
+            from core.call_manager import CALL_MANAGER
+            return json.dumps(CALL_MANAGER.start_call(direction="outgoing", reason=query or "AYAT calling"), ensure_ascii=False)
+
+        if action == "hangup_call":
+            from core.call_manager import CALL_MANAGER
+            return json.dumps(CALL_MANAGER.hang_up(), ensure_ascii=False)
+
+        if action == "call_history":
+            from core.call_manager import list_history
+            return json.dumps(list_history()[:10], ensure_ascii=False)
+
+        if action == "social_monitor":
+            from core.social_intelligence import fetch_mastodon_tag
+            return json.dumps(fetch_mastodon_tag(query or "ai"), ensure_ascii=False)[:1200]
+
+        if action == "list_mcp":
+            from core.mcp_registry import list_servers, sdk_available
+            return json.dumps({"sdk_installed": sdk_available(), "servers": list_servers()}, ensure_ascii=False)
 
         return f"Unknown ayat_suite action '{action}'."
     except Exception as e:

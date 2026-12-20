@@ -685,11 +685,21 @@ UI_LOOK_DEFAULTS = {
     "parallax": True,
     "scanlines": True,
     "boot": True,
+    "quantum_reactor": True,
+    "anim_speed": 65,       # 0-100
+    "particle_density": 70, # 0-100
+    "orbital_complexity": 75, # 0-100
+    "audio_sensitivity": 70,  # 0-100
+    "perf_mode": "balanced",  # quality | balanced | low_power
     "modules": {"systems": True, "windows": True, "network": True,
                 "status": True, "tasks": True},
 }
-_UI_LOOK_CHOICES = {"panels": ("hud", "classic"), "motion": ("full", "calm", "off"),
-                    "backdrop": ("grid", "hex", "stars", "plain")}
+_UI_LOOK_CHOICES = {
+    "panels": ("hud", "classic"),
+    "motion": ("full", "calm", "off"),
+    "backdrop": ("grid", "hex", "stars", "plain"),
+    "perf_mode": ("quality", "balanced", "low_power"),
+}
 
 
 def get_ui_look() -> dict:

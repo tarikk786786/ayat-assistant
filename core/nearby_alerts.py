@@ -115,3 +115,71 @@ def check_nearby_status(city: str | None = None) -> dict[str, Any]:
         "quiet_hours_active": in_quiet_hours(),
         "advisory_note": "Official NDMA/IMD emergency feeds require live internet; no unverified alerts fabricated.",
     }
+
+
+def fetch_nearby_news_and_alerts(city: str | None = None, limit: int = 5) -> dict[str, Any]:
+    """Aggregate selected-city weather, Google News RSS, and public YouTube/Instagram
+    discovery (when available) for the AYAT News & Alerts panel."""
+    from core.discovery_engine import fetch_rss_feed, search_web_ddg
+    from core.security_hub import wrap_untrusted
+
+    cfg = get_alerts_config()
+    target = (city or cfg.get("city") or "Kolkata").strip()
+    weather = fetch_city_weather(target)
+
+    # 1. Local News via Google News RSS (no API key required)
+    q_enc = urllib.parse.quote_plus(f"{target} news")
+    rss_url = f"https://news.google.com/rss/search?q={q_enc}&hl=en-IN&gl=IN&ceid=IN:en"
+    news_res = fetch_rss_feed(rss_url, limit=limit)
+    headlines = news_res.get("entries") or []
+
+    # 2. Optional YouTube / Instagram public discovery via ddgs (if installed)
+    yt_res = search_web_ddg(f"site:youtube.com {target} latest news", limit=3)
+    ig_res = search_web_ddg(f"site:instagram.com {target} updates", limit=2)
+
+    lines = [f"📍 LOCATION: {target}"]
+    if weather.get("ok"):
+        lines.append(
+            f"🌦 WEATHER: {weather.get('temp_c')}°C (feels {weather.get('feels_like_c')}°C), "
+            f"Humidity {weather.get('humidity_pct')}%, Rain prob {weather.get('rain_prob_pct')}%"
+        )
+    else:
+        lines.append(f"🌦 WEATHER: Unavailable ({weather.get('error', 'offline')})")
+
+    lines.append("")
+    lines.append("📰 LOCAL NEWS (Google News RSS):")
+    if headlines:
+        for idx, h in enumerate(headlines, 1):
+            lines.append(f"  {idx}. {h.get('title', '')}\n     {h.get('link', '')}")
+    else:
+        lines.append(f"  Unavailable ({news_res.get('error', 'no items')})")
+
+    yt_items = yt_res.get("results") or []
+    lines.append("")
+    lines.append("▶ YOUTUBE LOCAL UPDATES:")
+    if yt_items:
+        for it in yt_items:
+            lines.append(f"  • {it.get('title', '')} — {it.get('url', '')}")
+    else:
+        lines.append(f"  {yt_res.get('error', 'No public YouTube results found.')}")
+
+    ig_items = ig_res.get("results") or []
+    lines.append("")
+    lines.append("📸 INSTAGRAM PUBLIC DISCOVERY:")
+    if ig_items:
+        for it in ig_items:
+            lines.append(f"  • {it.get('title', '')} — {it.get('url', '')}")
+    else:
+        lines.append("  Instagram Graph API not configured; public search unavailable without ddgs/token.")
+
+    digest = "\n".join(lines)
+    return {
+        "ok": True,
+        "city": target,
+        "weather": weather,
+        "headlines": headlines,
+        "youtube": yt_items,
+        "instagram": ig_items,
+        "digest": digest,
+        "wrapped": wrap_untrusted("nearby_news_digest", digest),
+    }

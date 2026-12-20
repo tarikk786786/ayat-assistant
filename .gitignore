@@ -48,3 +48,10 @@ desktop.ini
 logs/
 downloads/
 screenshots/
+backups/
+exports/
+config/audit_log*.jsonl
+config/owner_voiceprint.json
+memory/call_history.json
+memory/memory.json
+memory/content_calendar.json

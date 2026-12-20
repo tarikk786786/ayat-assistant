@@ -1,5 +1,5 @@
 {
-  "mic_enabled": true,
+  "mic_enabled": false,
   "camera_enabled": false,
   "screen_capture_enabled": true,
   "browser_control_enabled": true,

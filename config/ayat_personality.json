@@ -1,0 +1,10 @@
+{
+  "mode": "affectionate",
+  "language_style": "hinglish_indian",
+  "islamic_greetings": true,
+  "proactive_checkins": true,
+  "daily_briefing_enabled": true,
+  "wake_phrase": "Hey AYAT",
+  "continuous_mode": true,
+  "owner_verification_enabled": false
+}

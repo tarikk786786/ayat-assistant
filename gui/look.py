@@ -601,6 +601,7 @@ class AppearanceOverlay(QFrame):
         seg("backdrop", (("grid", "GRID"), ("hex", "HEX"), ("stars", "STARS"), ("plain", "PLAIN")),
             "BACKGROUND")
         seg("motion", (("full", "FULL"), ("calm", "CALM"), ("off", "STILL")), "MOTION")
+        seg("perf_mode", (("quality", "QUALITY"), ("balanced", "BALANCED"), ("low_power", "LOW PWR")), "PERF MODE")
 
         def slider(key, label):
             s = QSlider(Qt.Orientation.Horizontal)
@@ -618,6 +619,10 @@ class AppearanceOverlay(QFrame):
 
         slider("glow", "GLOW")
         slider("glass", "PANEL GLASS")
+        slider("anim_speed", "ANIM SPEED")
+        slider("particle_density", "PARTICLES")
+        slider("orbital_complexity", "ORBITALS")
+        slider("audio_sensitivity", "AUDIO SENS")
 
         def toggles(pairs, label, getter, setter):
             box = QWidget()
@@ -645,7 +650,7 @@ class AppearanceOverlay(QFrame):
                 h.addWidget(b, 1)
             row(label, box)
 
-        toggles((("parallax", "PARALLAX"), ("scanlines", "SCANLINES"), ("boot", "START-UP")),
+        toggles((("quantum_reactor", "QUANTUM"), ("parallax", "PARALLAX"), ("scanlines", "SCANLINES"), ("boot", "START-UP")),
                 "EFFECTS", lambda k: bool(LOOK.get(k, True)), self._set)
         toggles((("systems", "SYSTEMS"), ("windows", "APPS"), ("network", "NETWORK"),
                  ("status", "STATUS"), ("tasks", "TASKS")),
@@ -653,6 +658,15 @@ class AppearanceOverlay(QFrame):
         bl.addLayout(grid)
 
         foot = QHBoxLayout()
+        orig = QPushButton("RESTORE ORIGINAL")
+        orig.setFixedHeight(26)
+        orig.setCursor(Qt.CursorShape.PointingHandCursor)
+        orig.setFont(px_font(9, QFont.Weight.DemiBold, spacing=1.2))
+        orig.setStyleSheet(f"QPushButton {{ color: {C.TEXT_DIM}; background: transparent;"
+                           f" border: 1px solid {C.BORDER_A}; padding: 0 10px; }}"
+                           f"QPushButton:hover {{ color: {C.WHITE}; border-color: {C.PRI}; }}")
+        orig.clicked.connect(self._restore_original)
+        foot.addWidget(orig)
         reset = QPushButton("RESET TO DEFAULT")
         reset.setFixedHeight(26)
         reset.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -710,6 +724,18 @@ class AppearanceOverlay(QFrame):
         LOOK.set("panels", LOOK["panels"])
         self.centre_picked.emit("deck")
         self.accent_picked.emit(ACCENTS[0][1])
+        self.look_changed.emit("*")
+        self._close(rebuild=True)
+
+    def _restore_original(self) -> None:
+        """Restore the original classic Mark-LVIII appearance fallback."""
+        for k, v in UI_LOOK_DEFAULTS.items():
+            LOOK[k] = dict(v) if isinstance(v, dict) else v
+        LOOK["quantum_reactor"] = False
+        LOOK["perf_mode"] = "balanced"
+        LOOK.set("quantum_reactor", False)
+        self.centre_picked.emit("reactor")
+        self.accent_picked.emit("#00d4ff")
         self.look_changed.emit("*")
         self._close(rebuild=True)
 

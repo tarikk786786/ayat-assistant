@@ -99,13 +99,28 @@ class Reactor3D:
         self._cache_key = None
         self._under: QPixmap | None = None      # platform + back half of the latitudes
         self._lat_front: QPixmap | None = None  # front half of the latitudes
+        self._plasma_pm: QPixmap | None = None  # cached quantum plasma aura
         self._box = QRectF()
+        self._amp_smooth = 0.0
+        self._prev_amp = 0.0
+        self._boot_prog = 0.0
+        self._pulses: list[list[float]] = []    # [radius_mult, alpha]
 
     # ── motion ────────────────────────────────────────────────────────────────
-    def step(self, dt: float, speaking: bool, thinking: bool, muted: bool) -> None:
+    def step(self, dt: float, speaking: bool, thinking: bool, muted: bool,
+             speed_mult: float = 1.0, motion_scale: float = 1.0) -> None:
         dt = min(0.10, max(0.0, dt))
         rate = 0.12 if muted else 0.38 + (1.5 if thinking else 0.0) + (0.8 if speaking else 0.0)
-        self.spin += dt * rate
+        self.spin += dt * rate * max(0.0, speed_mult) * max(0.0, motion_scale)
+        self._boot_prog = min(1.0, self._boot_prog + dt * 1.4)
+        # Advance expanding voice-sync pulse rings
+        alive: list[list[float]] = []
+        for pr in self._pulses:
+            pr[0] += dt * (1.35 + 0.6 * pr[2])
+            pr[1] -= dt * 1.15
+            if pr[1] > 0.02 and pr[0] < 1.85:
+                alive.append(pr)
+        self._pulses = alive[:4]
 
     # ── projection ────────────────────────────────────────────────────────────
     def _project(self, pts, cx, cy, r):
@@ -193,11 +208,38 @@ class Reactor3D:
         p.end()
         self._lat_front = pm
 
+        # Cached quantum plasma aura (zero per-frame gradient allocation)
+        pm, p = self._layer(dpr)
+        pr = r * 0.92
+        pg = QRadialGradient(cx, cy, pr)
+        pg.setColorAt(0.0, _with_alpha(main, 0.32))
+        pg.setColorAt(0.45, _with_alpha(main, 0.10))
+        pg.setColorAt(1.0, _with_alpha(main, 0.0))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(pg))
+        p.drawEllipse(QPointF(cx, cy), pr, pr)
+        p.end()
+        self._plasma_pm = pm
+
     # ── frame ─────────────────────────────────────────────────────────────────
     def paint(self, p: QPainter, cx: float, cy: float, r: float, main: QColor, acc: QColor,
-              white: QColor, amp: float, live: bool, name: str = "") -> None:
+              white: QColor, amp: float, live: bool, name: str = "",
+              quantum: bool = True, particle_density: float = 0.7,
+              orbital_complexity: float = 0.75, audio_sensitivity: float = 0.7,
+              glow_scale: float = 1.0, parallax: tuple[float, float] = (0.0, 0.0),
+              state: str = "LISTENING") -> None:
         spin = self.spin
-        amp = max(0.0, min(1.0, amp))
+        raw_amp = max(0.0, min(1.0, amp * (0.5 + audio_sensitivity)))
+        self._amp_smooth += (raw_amp - self._amp_smooth) * 0.28
+        amp = self._amp_smooth
+        if quantum and live and raw_amp > 0.22 and (raw_amp - self._prev_amp) > 0.08 and len(self._pulses) < 4:
+            self._pulses.append([_SPHERE * 1.05, min(0.85, 0.45 + raw_amp * 0.4), raw_amp])
+        self._prev_amp = raw_amp
+
+        cx = cx + max(-6.0, min(6.0, float(parallax[0]) * 6.0))
+        cy = cy + max(-6.0, min(6.0, float(parallax[1]) * 6.0))
+        boot = max(0.15, self._boot_prog)
+
         dev = p.device()
         dpr = float(dev.devicePixelRatioF()) if dev is not None else 1.0
         key = (round(cx), round(cy), round(r, 1), main.rgba(), dpr)
@@ -207,6 +249,11 @@ class Reactor3D:
 
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if quantum and self._plasma_pm is not None:
+            p.save()
+            p.setOpacity(min(1.0, (0.55 + 0.45 * amp) * glow_scale * boot))
+            p.drawPixmap(self._box.topLeft(), self._plasma_pm)
+            p.restore()
         p.drawPixmap(self._box.topLeft(), self._under)
 
         # spectrum ticks on the platform rim: the voice, standing up off the floor
@@ -247,14 +294,22 @@ class Reactor3D:
             p.drawRect(QRectF(fx - beam_w, top + hgt * k / steps, beam_w * 2, hgt / steps + 0.5))
         p.restore()
 
-        # the rings: two gyroscope rings and the equatorial orbit
-        rings = (
-            (self._project(_ry(spin * 0.9) @ _rz(math.radians(64)) @ (self._ring * 0.90), cx, cy, r),
+        # the rings: two gyroscope rings, equatorial orbit, and optional 3rd quantum orbital
+        ring_list = [
+            (self._project(_ry(spin * 0.9) @ _rz(math.radians(64)) @ (self._ring * 0.90 * boot), cx, cy, r),
              acc, 0.80, 1.7),
-            (self._project(_ry(-spin * 1.25) @ _rx(math.radians(58)) @ (self._ring * 0.78), cx, cy, r),
+            (self._project(_ry(-spin * 1.25) @ _rx(math.radians(58)) @ (self._ring * 0.78 * boot), cx, cy, r),
              main, 0.62, 1.3),
-            (self._project(self._ring * 1.08, cx, cy, r), main, 0.45, 1.1),
-        )
+            (self._project(self._ring * (1.08 * boot), cx, cy, r), main, 0.45, 1.1),
+        ]
+        if quantum and orbital_complexity >= 0.45:
+            ring_list.append((
+                self._project(_rz(spin * 0.7) @ _rx(math.radians(74)) @ (self._ring * (0.98 * boot)), cx, cy, r),
+                acc if state in ("THINKING", "PROCESSING") else white,
+                0.38 + 0.25 * orbital_complexity,
+                1.1,
+            ))
+        rings = tuple(ring_list)
         # meridians turn with the globe; the latitudes are in the cached layers
         spin_g = _ry(spin * 0.6)
         meridians = [self._project(spin_g @ (pts * _SPHERE), cx, cy, r) for pts in self._glon]
@@ -308,15 +363,24 @@ class Reactor3D:
             p.setBrush(QBrush(tg))
             p.drawEllipse(QPointF(x, y), rad, rad)
 
-        # drifting motes around the core
-        a = np.array([ph + spin * sp for _r0, ph, _y, sp in self._motes])
-        r0 = np.array([m[0] for m in self._motes])
-        pts = np.vstack([np.cos(a) * r0, np.array([m[2] for m in self._motes]), np.sin(a) * r0])
+        # voice-synchronized expanding pulse rings
+        if quantum and self._pulses:
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            for rad_mult, p_alpha, _ in self._pulses:
+                pr = r * rad_mult
+                p.setPen(QPen(_with_alpha(acc if live else main, p_alpha * glow_scale), 1.6))
+                p.drawEllipse(QPointF(cx, cy), pr, pr)
+
+        # drifting motes around the core (scaled by particle_density)
+        motes = self._motes[:max(4, int(len(self._motes) * max(0.2, min(1.0, particle_density))))] if quantum else self._motes
+        a = np.array([ph + spin * sp * (1.0 + 0.6 * amp) for _r0, ph, _y, sp in motes])
+        r0 = np.array([m[0] * (1.0 + 0.08 * amp) for m in motes])
+        pts = np.vstack([np.cos(a) * r0, np.array([m[2] for m in motes]), np.sin(a) * r0])
         MX, MY, MZ, _ = self._project(pts, cx, cy, r)
         for x, y, d in zip(MX.tolist(), MY.tolist(), MZ.tolist()):
             d = max(0.0, d)
-            p.setBrush(QBrush(_with_alpha(main, 0.25 + 0.35 * d)))
-            p.drawEllipse(QPointF(x, y), 1.1 + 0.8 * d, 1.1 + 0.8 * d)
+            p.setBrush(QBrush(_with_alpha(acc if (quantum and amp > 0.25) else main, 0.25 + 0.45 * d)))
+            p.drawEllipse(QPointF(x, y), 1.1 + 0.9 * d + amp * 0.7, 1.1 + 0.9 * d + amp * 0.7)
 
         # the name, standing on the front edge of the platform
         if name:
