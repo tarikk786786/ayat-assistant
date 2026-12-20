@@ -835,7 +835,7 @@ class JarvisLive:
             detector.reset()        # nothing heard before sleeping may wake it again
         self.set_speaking(False)
         self.ui.set_state("SLEEPING")
-        self.ui.write_log(f"SYS: Sleeping — {reason}. Say 'Hey Jarvis' to wake me.")
+        self.ui.write_log(f"SYS: Sleeping — {reason}. Say 'Hey AYAT' to wake me.")
 
     async def _run_sleep_watch(self) -> None:
         """Auto-sleep after the configured silence window (wake-word mode only)."""
@@ -1260,7 +1260,7 @@ class JarvisLive:
         # asleep either (the sleep gate is not just for the mic). Wake first with
         # "Hey Jarvis" or the WAKE NOW button.
         if self._wake_enabled and not self._awake:
-            self.ui.write_log("SYS: I'm asleep — say 'Hey Jarvis' or tap WAKE NOW first.")
+            self.ui.write_log("SYS: I'm asleep — say 'Hey AYAT' or tap WAKE NOW first.")
             return
         asyncio.run_coroutine_threadsafe(
             self.session.send_client_content(
@@ -2588,7 +2588,11 @@ class JarvisLive:
                 try:
                     self.out_queue.put_nowait(chunk)
                 except asyncio.QueueFull:
-                    pass
+                    try:
+                        self.out_queue.get_nowait()
+                        self.out_queue.put_nowait(chunk)
+                    except Exception:
+                        pass
 
     def _on_phone_connected(self) -> None:
         self.ui.write_log("SYS: Phone connected via Remote Dashboard.")
@@ -2900,7 +2904,7 @@ class JarvisLive:
                     if self._wake_enabled and wake_ok and (first_connect or not self._awake):
                         self._awake = False
                         self.ui.set_state("SLEEPING")
-                        self.ui.write_log("SYS: AYAT online (Made by TARIK) — sleeping. Say 'Hey Jarvis' to wake me.")
+                        self.ui.write_log("SYS: AYAT online (Made by TARIK) — sleeping. Say 'Hey AYAT' to wake me.")
                     else:
                         self._awake = True
                         self.ui.set_state("LISTENING")

@@ -277,6 +277,10 @@ def apply_upstream_upgrade() -> dict:
     up_sha = _git("rev-parse", "--short=12", "upstream/main").stdout.strip()
     head_sha = _git("rev-parse", "--short=12", "HEAD").stdout.strip()
 
+    # Verified pre-upgrade backup for automatic rollback
+    from core.backup_manager import create_backup, restore_backup
+    bk = create_backup(label="pre-upstream-upgrade")
+
     # Backup preserved AYAT files in a temp folder before merge
     backup_dir = CONFIG_DIR / ".ayat_upgrade_backup"
     if backup_dir.exists():
@@ -306,6 +310,15 @@ def apply_upstream_upgrade() -> dict:
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
     shutil.rmtree(backup_dir, ignore_errors=True)
+
+    # Test upgraded files before finalizing; auto-rollback if compile check fails
+    import sys as _sys
+    chk = subprocess.run([_sys.executable, "-m", "compileall", "-q", "core", "gui", "plugins"], cwd=str(BASE_DIR), capture_output=True)
+    if chk.returncode != 0:
+        _git("reset", "--hard", head_sha)
+        if bk.get("ok"):
+            restore_backup(bk["path"])
+        return {"ok": False, "rolled_back": True, "message": "Upgrade failed compile check and was automatically rolled back."}
 
     state = _load_json(STATE_FILE)
     state["last_applied_sha"] = up_sha
