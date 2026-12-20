@@ -1254,13 +1254,25 @@ class JarvisLive:
                 getattr(self._dashboard, "_bind_error", "") or "")
 
     def _on_text_command(self, text: str):
-        if not self._loop or not self.session:
-            return
-        # Respect wake-word sleep: a typed command must not be answered while
-        # asleep either (the sleep gate is not just for the mic). Wake first with
-        # "Hey Jarvis" or the WAKE NOW button.
         if self._wake_enabled and not self._awake:
             self.ui.write_log("SYS: I'm asleep — say 'Hey AYAT' or tap WAKE NOW first.")
+            return
+        if not self._loop or not self.session:
+            # Automatic fallback to AYAT Unified Multi-Brain (cloud -> local Ollama)
+            def _fallback_reply():
+                try:
+                    from core.multi_brain import build_personality_context, chat_with_fallback
+                    ctx = build_personality_context()
+                    full_prompt = f"{ctx}\n\nUser: {text}" if ctx else text
+                    res = chat_with_fallback(full_prompt, task_type="reasoning")
+                    if res.get("ok"):
+                        prov = res.get("provider", "multibrain")
+                        self.ui.write_log(f"AYAT ({prov}): {res.get('text', '')}")
+                    else:
+                        self.ui.write_log(f"SYS: Offline/session unavailable ({res.get('error', 'no provider')}).")
+                except Exception as exc:
+                    self.ui.write_log(f"SYS: MultiBrain fallback error: {exc}")
+            threading.Thread(target=_fallback_reply, daemon=True, name="AyatTextFallback").start()
             return
         asyncio.run_coroutine_threadsafe(
             self.session.send_client_content(

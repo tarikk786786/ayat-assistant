@@ -401,12 +401,60 @@ def all_entries_for_ui() -> list[dict]:
     rows.sort(key=lambda r: (r["updated"] or "0000-00-00"), reverse=True)
     return rows
 
+_SECRET_MEM_RE = re.compile(r"(sk-[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{20,}|ghp_[A-Za-z0-9]{20,}|nvapi-[A-Za-z0-9_-]{16,}|hf_[A-Za-z0-9]{16,}|vcp_[A-Za-z0-9]{16,}|gsk_[A-Za-z0-9]{16,})")
+
+
 def remember(key: str, value: str, category: str = "notes") -> str:
+    if _SECRET_MEM_RE.search(str(value or "")):
+        return "Refused: secrets and API keys are never stored in AI memory."
     valid = {"identity", "preferences", "projects", "relationships", "wishes", "notes"}
     if category not in valid:
         category = "notes"
     update_memory({category: {key: {"value": value}}})
     return f"Remembered: {category}/{key} = {value}"
+
+
+def deduplicate_memory() -> dict[str, int]:
+    """Remove duplicate normalized keys/values inside each memory category, keeping newest."""
+    memory = load_memory()
+    removed = 0
+    for cat in ("identity", "preferences", "projects", "relationships", "wishes", "notes"):
+        items = memory.get(cat)
+        if not isinstance(items, dict):
+            continue
+        seen_vals: dict[str, tuple[str, str]] = {}
+        to_delete: list[str] = []
+        for key, entry in list(items.items()):
+            if not isinstance(entry, dict) or not str(entry.get("value", "")).strip():
+                to_delete.append(key)
+                continue
+            norm_val = re.sub(r"\s+", " ", str(entry["value"]).strip().lower())
+            upd = str(entry.get("updated") or "0000-00-00")
+            if norm_val in seen_vals:
+                prev_key, prev_upd = seen_vals[norm_val]
+                if upd > prev_upd:
+                    to_delete.append(prev_key)
+                    seen_vals[norm_val] = (key, upd)
+                else:
+                    to_delete.append(key)
+            else:
+                seen_vals[norm_val] = (key, upd)
+        for k in to_delete:
+            if k in items:
+                del items[k]
+                removed += 1
+    if removed:
+        save_memory(memory)
+    return {"removed_duplicates": removed}
+
+
+def export_memory(dest_path: str | Path | None = None) -> str:
+    """Export all long-term memories to a JSON file in exports/ or dest_path."""
+    memory = load_memory()
+    out = Path(dest_path) if dest_path else (BASE_DIR / "exports" / f"ayat_memory_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(memory, indent=2, ensure_ascii=False), encoding="utf-8")
+    return str(out)
 
 
 def forget(key: str, category: str = "notes") -> str:

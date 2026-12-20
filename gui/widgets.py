@@ -145,7 +145,7 @@ class LogWidget(QTextEdit):
         self._pos     = 0
         self._tag     = "sys"
         self._fmt     = QTextCharFormat()
-        self._ai_name_lc = "jarvis"   # updated when assistant name changes
+        self._ai_name_lc = "ayat"     # updated when assistant name changes
         self._tmr = QTimer(self)
         self._tmr.timeout.connect(self._step)
         self._sig.connect(self._enqueue)
@@ -210,7 +210,7 @@ class LogWidget(QTextEdit):
         sf = QTextCharFormat()
         sf.setFont(px_font(10, mono=True))
         sf.setForeground(QBrush(qcol(C.TEXT_DIM)))
-        cur.insertText("   " + time.strftime("%H:%M:%S"), sf)
+        cur.insertText("   " + time.strftime("%I:%M:%S %p").lstrip("0"), sf)
         body = QTextBlockFormat()
         body.setTopMargin(1)
         cur.insertBlock(body)
@@ -1578,7 +1578,7 @@ class TaskRow(QWidget):
         if s == "running":
             return f"{used:.0f}/{t['budget']['minutes']}m"
         if s == "scheduled":
-            return time.strftime("%H:%M", time.localtime(t.get("not_before") or 0))
+            return time.strftime("%I:%M %p", time.localtime(t.get("not_before") or 0)).lstrip("0")
         return {"waiting_quota": "WAIT", "queued": "QUEUED", "done": "DONE",
                 "failed": "FAILED", "cancelled": "STOPPED"}.get(s, s.upper())
 
