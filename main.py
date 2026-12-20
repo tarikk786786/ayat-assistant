@@ -2261,6 +2261,8 @@ class JarvisLive:
                     pass
 
                 try:
+                    if getattr(self, "_dashboard", None) is not None:
+                        self._dashboard.push_phone_outbound_audio(bytes(batch))
                     await asyncio.to_thread(stream.write, bytes(batch))
                 except (RuntimeError, asyncio.CancelledError):
                     break   # executor shutting down — exit cleanly
@@ -2573,6 +2575,15 @@ class JarvisLive:
             self._phone_active = True   # phone is streaming — silence PC mic
             with self._speaking_lock:
                 speaking = self._is_speaking
+            if speaking and not self.ui.muted:
+                # Allow real-time barge-in during an active phone call if RMS is clear speech
+                try:
+                    from core.call_manager import CALL_MANAGER
+                    if CALL_MANAGER.can_accept_audio() and _pcm_level(np.frombuffer(chunk.get("data", b""), dtype=np.int16)) > 0.22:
+                        self.interrupt()
+                        speaking = False
+                except Exception:
+                    pass
             if not speaking and not self.ui.muted:
                 try:
                     self.out_queue.put_nowait(chunk)

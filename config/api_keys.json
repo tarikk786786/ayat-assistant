@@ -6,7 +6,7 @@
     "assistant_name": "AYAT",
     "user_name": "",
     "ui_color": "#d8e6ee",
-    "hud_style": "deck",
+    "hud_style": "core",
     "ui_look": {
         "panels": "classic",
         "motion": "full",

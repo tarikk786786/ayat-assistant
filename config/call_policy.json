@@ -1,0 +1,19 @@
+{
+  "allow_ayat_outbound": true,
+  "triggers": {
+    "reminders": true,
+    "wakeup": true,
+    "calendar": true,
+    "completed_tasks": false,
+    "verified_alerts": true,
+    "checkins": false,
+    "daily_briefing": true
+  },
+  "quiet_start_hour": 23,
+  "quiet_end_hour": 7,
+  "max_calls_per_hour": 4,
+  "ring_timeout_sec": 25,
+  "allow_callback": true,
+  "recording_consent": false,
+  "transcript_retention": false
+}

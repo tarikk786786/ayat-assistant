@@ -130,17 +130,69 @@
       pointer-events:none; white-space:nowrap;
     }
     #toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+
+    /* ── AYAT TWO-WAY CALLING BAR & PANEL ── */
+    #call-bar {
+      display:flex; align-items:center; gap:8px; padding:8px 14px;
+      background:linear-gradient(90deg, rgba(45,226,198,0.08), rgba(255,107,157,0.08));
+      border-bottom:1px solid rgba(45,226,198,0.25); flex-wrap:wrap;
+    }
+    .c-avatar {
+      width:36px; height:36px; border-radius:50%;
+      background:radial-gradient(circle, #2de2c6, #0a2a36);
+      border:2px solid #ff6b9d; display:flex; align-items:center; justify-content:center;
+      font-weight:800; color:#fff; font-size:15px;
+    }
+    .c-meta { display:flex; flex-direction:column; min-width:110px; }
+    .c-state { font-size:12px; font-weight:700; color:#2de2c6; letter-spacing:0.6px; }
+    .c-sub { font-size:11px; color:#9ab; }
+    .c-btn {
+      border:1px solid rgba(255,255,255,0.18); background:rgba(255,255,255,0.06);
+      color:#e8f4f8; border-radius:99px; padding:6px 12px; font-size:12px;
+      font-weight:700; cursor:pointer;
+    }
+    .c-btn.call { background:#10b981; border-color:#10b981; color:#04120c; }
+    .c-btn.end  { background:#ef4444; border-color:#ef4444; color:#fff; }
+    .c-btn.warn { background:#f59e0b; border-color:#f59e0b; color:#120c00; }
+    #incoming-banner {
+      display:none; padding:10px 14px; background:rgba(255,107,157,0.18);
+      border-bottom:1px solid #ff6b9d; align-items:center; gap:10px;
+    }
   </style>
 </head>
 <body>
   <div id="toast"></div>
   <header>
-    <div class="logo"><em>J</em>ARVIS</div>
+    <div class="logo"><em>A</em>YAT</div>
     <div class="pill" id="pill"><span class="dot"></span><span id="st">Connecting</span></div>
     <div class="enc-badge" id="enc">AES-GCM</div>
     <div class="spacer"></div>
     <div class="url">__IP__:__PORT__</div>
   </header>
+  <div id="incoming-banner">
+    <div class="c-avatar">A</div>
+    <div style="flex:1">
+      <div style="font-weight:700;color:#fff" id="inc-title">AYAT is calling…</div>
+      <div style="font-size:11px;color:#ffd6e4" id="inc-reason">Incoming voice call</div>
+    </div>
+    <button class="c-btn call" onclick="callAccept()">Accept</button>
+    <button class="c-btn end" onclick="callReject()">Reject</button>
+  </div>
+  <div id="call-bar">
+    <div class="c-avatar">A</div>
+    <div class="c-meta">
+      <span class="c-state" id="call-state">IDLE</span>
+      <span class="c-sub" id="call-timer">00:00 · Ready</span>
+    </div>
+    <button class="c-btn call" id="btn-call" onclick="callStart(false)">📞 Call AYAT</button>
+    <button class="c-btn" id="btn-vcall" onclick="callStart(true)">📹 Video</button>
+    <button class="c-btn" id="btn-mute" onclick="callToggleMute()" style="display:none">🔇 Mute</button>
+    <button class="c-btn" id="btn-hold" onclick="callToggleHold()" style="display:none">⏸ Hold</button>
+    <button class="c-btn" id="btn-spk" onclick="callToggleSpeaker()" style="display:none">🔊 Speaker</button>
+    <button class="c-btn end" id="btn-end" onclick="callHangup()" style="display:none">📵 End</button>
+    <button class="c-btn warn" onclick="callEmergencyStop()" title="Immediate privacy kill">🛑 Stop</button>
+    <button class="c-btn" onclick="enableCallPush()" title="Opt-in call alerts">🔔</button>
+  </div>
   <main id="feed"></main>
   <footer>
     <input id="inp" placeholder="Talk to AYAT…" autocomplete="off">
@@ -591,6 +643,210 @@
       }
       _micIdle();
     }
+
+    // ── Two-Way Full-Duplex Calling (AudioWorklet + /ws/call-audio) ─────────
+    let _callWs = null, _callCtx = null, _callMic = null, _callNode = null;
+    let _callToken = '', _callState = 'IDLE', _callSpeaker = true;
+    let _playCursor = 0, _activeSources = [];
+
+    function _fmtDur(sec) {
+      const m = String(Math.floor(sec / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
+    function _renderCallUI(snap) {
+      if (!snap || !snap.state) return;
+      _callState = snap.state;
+      document.getElementById('call-state').textContent = snap.state;
+      const sub = snap.reason ? `${_fmtDur(snap.duration_sec || 0)} · ${snap.reason}` : `${_fmtDur(snap.duration_sec || 0)} · Ready`;
+      document.getElementById('call-timer').textContent = sub;
+
+      const active = ['ACTIVE','MUTED','ON_HOLD','CONNECTING','RECONNECTING','DIALING'].includes(snap.state);
+      const ringing = snap.state === 'RINGING' && snap.direction === 'outgoing';
+      document.getElementById('incoming-banner').style.display = ringing ? 'flex' : 'none';
+      if (ringing) {
+        document.getElementById('inc-reason').textContent = snap.reason || 'AYAT is calling you';
+        if (window.Notification && Notification.permission === 'granted') {
+          try { new Notification('AYAT is calling', { body: snap.reason || 'Tap to answer' }); } catch (_) {}
+        }
+      }
+
+      document.getElementById('btn-call').style.display  = active || ringing ? 'none' : 'inline-block';
+      document.getElementById('btn-vcall').style.display = active || ringing ? 'none' : 'inline-block';
+      document.getElementById('btn-mute').style.display  = active ? 'inline-block' : 'none';
+      document.getElementById('btn-hold').style.display  = active ? 'inline-block' : 'none';
+      document.getElementById('btn-spk').style.display   = active ? 'inline-block' : 'none';
+      document.getElementById('btn-end').style.display   = active ? 'inline-block' : 'none';
+      document.getElementById('btn-mute').textContent    = snap.muted ? '🔊 Unmute' : '🔇 Mute';
+      document.getElementById('btn-hold').textContent    = snap.on_hold ? '▶ Resume' : '⏸ Hold';
+
+      if (['IDLE','ENDED','MISSED','FAILED'].includes(snap.state) && _callWs) {
+        _teardownCallAudio();
+      }
+    }
+
+    function _cancelPlayback() {
+      _activeSources.forEach(s => { try { s.stop(); } catch (_) {} });
+      _activeSources = [];
+      if (_callCtx) _playCursor = _callCtx.currentTime;
+    }
+
+    function _playOutboundPcm24k(buf) {
+      if (!_callCtx || !_callSpeaker || _callState === 'ON_HOLD') return;
+      const i16 = new Int16Array(buf);
+      if (!i16.length) return;
+      const f32 = new Float32Array(i16.length);
+      for (let i = 0; i < i16.length; i++) f32[i] = i16[i] / 32768.0;
+      const ab = _callCtx.createBuffer(1, f32.length, 24000);
+      ab.getChannelData(0).set(f32);
+      const src = _callCtx.createBufferSource();
+      src.buffer = ab;
+      src.connect(_callCtx.destination);
+      const now = _callCtx.currentTime;
+      if (_playCursor < now) _playCursor = now + 0.02;
+      src.start(_playCursor);
+      _playCursor += ab.duration;
+      _activeSources.push(src);
+      src.onended = () => { _activeSources = _activeSources.filter(x => x !== src); };
+    }
+
+    async function _startCallAudio() {
+      if (_callWs) return;
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        toast('Mic requires HTTPS / secure context');
+        return;
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      });
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      await ctx.resume();
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const url = `${proto}//${location.host}/ws/call-audio?token=${encodeURIComponent(_authToken)}&call_token=${encodeURIComponent(_callToken)}`;
+      const ws = new WebSocket(url);
+      ws.binaryType = 'arraybuffer';
+
+      ws.onopen = async () => {
+        const src = ctx.createMediaStreamSource(stream);
+        const rate = ctx.sampleRate;
+        if (ctx.audioWorklet) {
+          const code = `class AyatCallProc extends AudioWorkletProcessor {
+            process(inputs) {
+              const ch = inputs[0] && inputs[0][0];
+              if (ch) this.port.postMessage(ch);
+              return true;
+            }
+          } registerProcessor('ayat-call-proc', AyatCallProc);`;
+          const blob = new Blob([code], { type: 'application/javascript' });
+          await ctx.audioWorklet.addModule(URL.createObjectURL(blob));
+          const node = new AudioWorkletNode(ctx, 'ayat-call-proc');
+          node.port.onmessage = (e) => {
+            if (ws.readyState === 1 && _callState === 'ACTIVE') {
+              ws.send(_f32toPcm16(e.data, rate));
+            }
+          };
+          src.connect(node);
+          node.connect(ctx.destination);
+          _callNode = node;
+        } else {
+          const sp = ctx.createScriptProcessor(2048, 1, 1);
+          sp.onaudioprocess = (e) => {
+            if (ws.readyState === 1 && _callState === 'ACTIVE') {
+              ws.send(_f32toPcm16(e.inputBuffer.getChannelData(0), rate));
+            }
+          };
+          src.connect(sp); sp.connect(ctx.destination);
+          _callNode = sp;
+        }
+        toast('📞 Call Connected');
+      };
+
+      ws.onmessage = (ev) => {
+        if (ev.data instanceof ArrayBuffer) _playOutboundPcm24k(ev.data);
+      };
+      ws.onclose = () => _teardownCallAudio();
+      ws.onerror = () => _teardownCallAudio();
+
+      _callWs = ws; _callCtx = ctx; _callMic = stream;
+    }
+
+    function _teardownCallAudio() {
+      _cancelPlayback();
+      if (_callNode) { try { _callNode.disconnect(); } catch (_) {} _callNode = null; }
+      if (_callCtx)  { try { _callCtx.close(); } catch (_) {} _callCtx = null; }
+      if (_callMic)  { _callMic.getTracks().forEach(t => t.stop()); _callMic = null; }
+      if (_callWs)   { const w = _callWs; _callWs = null; if (w.readyState < 2) w.close(); }
+    }
+
+    async function callStart(video) {
+      const r = await _authFetch('/api/call/start', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ direction: 'incoming', reason: video ? 'Video call' : 'Voice call', video: !!video })
+      });
+      const d = await r.json();
+      if (!d.ok) { toast(d.error || 'Call busy'); return; }
+      _callToken = d.call_token || '';
+      _renderCallUI(d.snapshot);
+      await _startCallAudio();
+    }
+
+    async function callAccept() {
+      const r = await _authFetch('/api/call/accept', { method: 'POST' });
+      const d = await r.json();
+      _renderCallUI(d.snapshot);
+      await _startCallAudio();
+    }
+
+    async function callReject() {
+      const r = await _authFetch('/api/call/reject', { method: 'POST' });
+      _renderCallUI((await r.json()).snapshot);
+    }
+
+    async function callToggleMute() {
+      const ep = _callState === 'MUTED' ? '/api/call/unmute' : '/api/call/mute';
+      const r = await _authFetch(ep, { method: 'POST' });
+      _renderCallUI((await r.json()).snapshot);
+    }
+
+    async function callToggleHold() {
+      const ep = _callState === 'ON_HOLD' ? '/api/call/resume' : '/api/call/hold';
+      if (_callState !== 'ON_HOLD') _cancelPlayback();
+      const r = await _authFetch(ep, { method: 'POST' });
+      _renderCallUI((await r.json()).snapshot);
+    }
+
+    function callToggleSpeaker() {
+      _callSpeaker = !_callSpeaker;
+      if (!_callSpeaker) _cancelPlayback();
+      document.getElementById('btn-spk').textContent = _callSpeaker ? '🔊 Speaker' : '🔈 Earpiece';
+    }
+
+    async function callHangup() {
+      _teardownCallAudio();
+      const r = await _authFetch('/api/call/hangup', { method: 'POST' });
+      _renderCallUI((await r.json()).snapshot);
+    }
+
+    async function callEmergencyStop() {
+      _teardownCallAudio();
+      const r = await _authFetch('/api/call/emergency-stop', { method: 'POST' });
+      _renderCallUI((await r.json()).snapshot);
+      toast('🛑 Emergency Stop');
+    }
+
+    async function enableCallPush() {
+      if (!('Notification' in window)) { toast('Notifications unsupported'); return; }
+      const p = await Notification.requestPermission();
+      toast(p === 'granted' ? '🔔 Call alerts enabled' : 'Notifications denied');
+    }
+
+    setInterval(async () => {
+      try {
+        const r = await _authFetch('/api/call/state');
+        if (r.ok) _renderCallUI(await r.json());
+      } catch (_) {}
+    }, 2000);
   </script>
 </body>
 </html>

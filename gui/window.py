@@ -2382,6 +2382,11 @@ class MainWindow(QMainWindow):
         b = dock.add_button(DockButton("chip", "MEMORY"))
         b.setToolTip("What the assistant remembers")
         b.clicked.connect(self._open_memory_panel)
+        b_hub = dock.add_button(DockButton("sliders", "AYAT HUB"))
+        b_hub.setToolTip("AYAT 18-Section Control Center  [Ctrl+H]")
+        b_hub.clicked.connect(self._open_ayat_hub)
+        QShortcut(QKeySequence("Ctrl+H"), self, activated=self._open_ayat_hub)
+        QShortcut(QKeySequence("Ctrl+M"), self, activated=self._toggle_compact_mode)
         self._fs_btn = dock.add_button(DockButton("expand", "SCREEN"))
         self._fs_btn.setToolTip("Fullscreen  [F11]")
         self._fs_btn.clicked.connect(self._toggle_fullscreen)
@@ -3087,6 +3092,20 @@ class MainWindow(QMainWindow):
         ov = MemoryOverlay(parent=self.centralWidget())
         self._centre_overlay(ov)
         self._memory_overlay = ov
+
+    def _open_ayat_hub(self):
+        from gui.ayat_hub import AyatControlCenter
+        ov = AyatControlCenter(parent=self.centralWidget())
+        self._centre_overlay(ov)
+        self._ayat_hub_overlay = ov
+
+    def _toggle_compact_mode(self):
+        if self.isFullScreen():
+            self.showNormal()
+        if self.width() > 900:
+            self.resize(840, 600)
+        else:
+            self.resize(1180, 780)
 
     # ── Irreversible-action confirmation ─────────────────────────────────────
 

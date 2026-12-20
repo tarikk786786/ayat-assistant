@@ -734,6 +734,9 @@ class DashboardServer:
         self._throttle                    = _Throttle()
         self._device_sessions: dict[str, dict] = {}  # device_token → {session_key}
         self._phone_audio_queue: asyncio.Queue    = asyncio.Queue(maxsize=200)
+        self._phone_outbound_queue: asyncio.Queue = asyncio.Queue(maxsize=240)
+        self._call_clients: set[WebSocket]        = set()
+        self._srv_loop                            = None
         self._uploads_dir                 = UPLOADS_DIR
         # Set by serve() when the port could not be taken, so the UI can say
         # why the QR code leads nowhere instead of showing it regardless.
@@ -827,6 +830,33 @@ class DashboardServer:
 
     def set_connect_callback(self, fn) -> None:
         self._connect_callback = fn
+
+    def push_phone_outbound_audio(self, pcm_bytes: bytes) -> None:
+        """Push 24 kHz int16 PCM from AYAT to active phone call (non-blocking)."""
+        from core.call_manager import CALL_MANAGER
+        if not pcm_bytes or not CALL_MANAGER.can_send_outbound_audio():
+            return
+        if not self._call_clients:
+            return
+        loop = self._srv_loop
+        def _put():
+            try:
+                self._phone_outbound_queue.put_nowait(pcm_bytes)
+            except asyncio.QueueFull:
+                try:
+                    self._phone_outbound_queue.get_nowait()
+                    self._phone_outbound_queue.put_nowait(pcm_bytes)
+                except Exception:
+                    pass
+        try:
+            running = asyncio.get_running_loop()
+            if loop is None or running is loop:
+                _put()
+            else:
+                loop.call_soon_threadsafe(_put)
+        except RuntimeError:
+            if loop is not None:
+                loop.call_soon_threadsafe(_put)
 
     # ── broadcast ────────────────────────────────────────────────────────
 
@@ -1047,6 +1077,7 @@ class DashboardServer:
             if not _valid(tok):
                 await websocket.close(code=4001)
                 return
+            self._srv_loop = asyncio.get_running_loop()
             await websocket.accept()
             asyncio.create_task(self.broadcast(
                 {"type": "sys", "text": "Phone microphone live."}
@@ -1066,6 +1097,184 @@ class DashboardServer:
                 asyncio.create_task(self.broadcast(
                     {"type": "sys", "text": "Phone microphone stopped."}
                 ))
+
+        # ── Two-Way Full-Duplex Call WebSocket & CallManager REST APIs ────────
+
+        @app.websocket("/ws/call-audio")
+        async def call_audio_ws(websocket: WebSocket, token: str = "", call_token: str = ""):
+            from core.call_manager import CALL_MANAGER
+            tok = token.strip()
+            if not _valid(tok):
+                await websocket.close(code=4001)
+                return
+            if call_token:
+                ok_ct, _ = CALL_MANAGER.verify_call_token(call_token, consume_nonce=False)
+                if not ok_ct:
+                    await websocket.close(code=4003)
+                    return
+            self._srv_loop = asyncio.get_running_loop()
+            await websocket.accept()
+            self._call_clients.add(websocket)
+            CALL_MANAGER.mark_connected()
+            asyncio.create_task(self.broadcast({"type": "call_state", "data": CALL_MANAGER.snapshot()}))
+
+            async def _sender():
+                try:
+                    while True:
+                        pcm = await self._phone_outbound_queue.get()
+                        if CALL_MANAGER.can_send_outbound_audio():
+                            await websocket.send_bytes(pcm)
+                except Exception:
+                    pass
+
+            send_task = asyncio.create_task(_sender())
+            try:
+                while True:
+                    data = await websocket.receive_bytes()
+                    if not CALL_MANAGER.check_audio_frame(data):
+                        continue
+                    if CALL_MANAGER.can_accept_audio():
+                        try:
+                            self._phone_audio_queue.put_nowait({"data": data, "mime_type": "audio/pcm"})
+                        except asyncio.QueueFull:
+                            pass
+            except WebSocketDisconnect:
+                pass
+            finally:
+                send_task.cancel()
+                self._call_clients.discard(websocket)
+                if not self._call_clients and CALL_MANAGER.is_active_or_connecting():
+                    CALL_MANAGER.mark_reconnecting()
+                    asyncio.create_task(self.broadcast({"type": "call_state", "data": CALL_MANAGER.snapshot()}))
+
+        @app.get("/api/call/state")
+        async def call_state_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            from core.call_manager import CALL_MANAGER
+            return JSONResponse(CALL_MANAGER.snapshot())
+
+        @app.post("/api/call/start")
+        async def call_start_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            body = await req.json() if req.headers.get("content-type", "").startswith("application/json") else {}
+            from core.call_manager import CALL_MANAGER
+            res = CALL_MANAGER.start_call(
+                direction=str(body.get("direction", "incoming")),
+                reason=str(body.get("reason", "Phone call")),
+                video=bool(body.get("video", False)),
+            )
+            await self.broadcast({"type": "call_state", "data": CALL_MANAGER.snapshot()})
+            return JSONResponse(res, status_code=200 if res.get("ok") else 409)
+
+        @app.post("/api/call/accept")
+        async def call_accept_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            from core.call_manager import CALL_MANAGER
+            res = CALL_MANAGER.accept_call()
+            await self.broadcast({"type": "call_state", "data": CALL_MANAGER.snapshot()})
+            return JSONResponse(res)
+
+        @app.post("/api/call/reject")
+        async def call_reject_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            from core.call_manager import CALL_MANAGER
+            res = CALL_MANAGER.reject_call()
+            await self.broadcast({"type": "call_state", "data": CALL_MANAGER.snapshot()})
+            return JSONResponse(res)
+
+        @app.post("/api/call/mute")
+        async def call_mute_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            from core.call_manager import CALL_MANAGER
+            res = CALL_MANAGER.mute()
+            await self.broadcast({"type": "call_state", "data": CALL_MANAGER.snapshot()})
+            return JSONResponse(res)
+
+        @app.post("/api/call/unmute")
+        async def call_unmute_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            from core.call_manager import CALL_MANAGER
+            res = CALL_MANAGER.unmute()
+            await self.broadcast({"type": "call_state", "data": CALL_MANAGER.snapshot()})
+            return JSONResponse(res)
+
+        @app.post("/api/call/hold")
+        async def call_hold_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            from core.call_manager import CALL_MANAGER
+            res = CALL_MANAGER.hold()
+            await self.broadcast({"type": "call_state", "data": CALL_MANAGER.snapshot()})
+            return JSONResponse(res)
+
+        @app.post("/api/call/resume")
+        async def call_resume_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            from core.call_manager import CALL_MANAGER
+            res = CALL_MANAGER.resume()
+            await self.broadcast({"type": "call_state", "data": CALL_MANAGER.snapshot()})
+            return JSONResponse(res)
+
+        @app.post("/api/call/hangup")
+        async def call_hangup_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            from core.call_manager import CALL_MANAGER
+            res = CALL_MANAGER.hang_up()
+            await self.broadcast({"type": "call_state", "data": CALL_MANAGER.snapshot()})
+            return JSONResponse(res)
+
+        @app.post("/api/call/emergency-stop")
+        async def call_estop_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            from core.call_manager import CALL_MANAGER
+            res = CALL_MANAGER.emergency_stop()
+            await self.broadcast({"type": "call_state", "data": CALL_MANAGER.snapshot()})
+            return JSONResponse(res)
+
+        @app.get("/api/call/history")
+        async def call_history_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            from core.call_manager import list_history
+            return JSONResponse({"history": list_history()})
+
+        @app.delete("/api/call/history/{call_id}")
+        async def call_history_del_ep(call_id: str, req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            from core.call_manager import delete_history_entry
+            return JSONResponse({"ok": delete_history_entry(call_id)})
+
+        @app.get("/api/call/policy")
+        async def call_policy_get_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            from core.call_manager import get_call_policy
+            return JSONResponse(get_call_policy())
+
+        @app.post("/api/call/policy")
+        async def call_policy_set_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            body = await req.json()
+            from core.call_manager import save_call_policy
+            return JSONResponse(save_call_policy(body if isinstance(body, dict) else {}))
+
+        @app.get("/api/call/adapters")
+        async def call_adapters_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            from core.telecom_adapters import get_telecom_adapters
+            return JSONResponse({"adapters": get_telecom_adapters()})
 
         # ── File sharing ──────────────────────────────────────────────────────
 
