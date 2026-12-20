@@ -27,7 +27,10 @@ PLUGIN = {
         "'list_mcp' (registered MCP servers), "
         "'analyze_data' (numeric stats/anomalies/forecast or CSV path), "
         "'forget_memory' (selective memory deletion by key), "
-        "'record_feedback' (save user feedback for adaptive learning)."
+        "'record_feedback' (save user feedback for adaptive learning), "
+        "'discover_apis' (discover public APIs on GitHub), "
+        "'search_apis' (search local FTS5 API registry), "
+        "'sync_apis' (24h API Hub sync)."
     ),
     "parameters": {
         "type": "OBJECT",
@@ -162,6 +165,18 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             import time as _t
             update_memory({"feedback": {f"fb_{int(_t.time())}": {"value": query}}})
             return json.dumps({"ok": True, "saved_feedback": query})
+
+        if action == "discover_apis":
+            from core.api_hub import discover_github_apis
+            return json.dumps(discover_github_apis(query or "public apis openapi"), ensure_ascii=False)[:1200]
+
+        if action == "search_apis":
+            from core.api_hub import search_apis
+            return json.dumps(search_apis(query), ensure_ascii=False)[:1200]
+
+        if action == "sync_apis":
+            from core.api_hub import sync_worldwide_apis
+            return json.dumps(sync_worldwide_apis(force=True), ensure_ascii=False)[:1200]
 
         return f"Unknown ayat_suite action '{action}'."
     except Exception as e:

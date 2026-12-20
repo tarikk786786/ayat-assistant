@@ -393,13 +393,14 @@ class AyatControlCenter(QWidget):
         l.addWidget(o13, 1); self._stack.addWidget(p)
         self._nav.currentRowChanged.connect(lambda idx: _nb_go(False) if idx == 12 and "Click FETCH" in o13.toPlainText() else None)
 
-        # 14. Tools & MCP Management
-        p, l = self._page("Tools & MCP Server Registry")
-        m_name = self._inp("Name (e.g. github)"); m_ep = self._inp("Command/URL (e.g. npx -y @modelcontextprotocol/server-github)")
+        # 14. Tools, MCP & Worldwide API Hub
+        p, l = self._page("Tools, MCP & Worldwide API Hub")
+        m_name = self._inp("MCP Name or API search query..."); m_ep = self._inp("MCP Command/URL (e.g. npx -y @modelcontextprotocol/server-github)")
         o14 = self._out()
         def _m_ref2():
+            from core.api_hub import search_apis
             from core.mcp_registry import list_servers, sdk_available
-            o14.setPlainText(json.dumps({"sdk_installed": sdk_available(), "servers": list_servers()}, indent=2))
+            o14.setPlainText(json.dumps({"sdk_installed": sdk_available(), "mcp_servers": list_servers(), "top_apis": search_apis(m_name.text().strip(), limit=8)}, indent=2))
         def _m_add2():
             from core.mcp_registry import register_server
             register_server(m_name.text().strip(), "stdio", m_ep.text().strip(), approved=True); _m_ref2()
@@ -409,8 +410,11 @@ class AyatControlCenter(QWidget):
         def _m_del():
             from core.mcp_registry import remove_server
             remove_server(m_name.text().strip()); _m_ref2()
+        def _api_sync():
+            from core.api_hub import sync_worldwide_apis
+            o14.setPlainText(json.dumps(sync_worldwide_apis(force=True), indent=2))
         l.addLayout(self._row(m_name, m_ep))
-        l.addLayout(self._row(self._btn("REGISTER (APPROVED)", _m_add2), self._btn("HEALTH CHECK", _m_hc), self._btn("REMOVE", _m_del), self._btn("REFRESH", _m_ref2)))
+        l.addLayout(self._row(self._btn("REGISTER MCP", _m_add2), self._btn("HEALTH CHECK", _m_hc), self._btn("REMOVE MCP", _m_del), self._btn("SYNC WORLD APIS", _api_sync), self._btn("SEARCH", _m_ref2)))
         l.addWidget(o14, 1); _m_ref2(); self._stack.addWidget(p)
 
         # 15. Automatic Improvements (OODA)
