@@ -30,7 +30,11 @@ PLUGIN = {
         "'record_feedback' (save user feedback for adaptive learning), "
         "'discover_apis' (discover public APIs on GitHub), "
         "'search_apis' (search local FTS5 API registry), "
-        "'sync_apis' (24h API Hub sync)."
+        "'sync_apis' (24h API Hub sync), "
+        "'brain_status' (multi-provider AI Brain availability & latency), "
+        "'brain_discover' (discover models for provider id), "
+        "'brain_chat' (task-routed multi-provider query with fallback), "
+        "'github_tool' / 'vercel_tool' (authorized repo/project listing)."
     ),
     "parameters": {
         "type": "OBJECT",
@@ -177,6 +181,26 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         if action == "sync_apis":
             from core.api_hub import sync_worldwide_apis
             return json.dumps(sync_worldwide_apis(force=True), ensure_ascii=False)[:1200]
+
+        if action == "brain_status":
+            from core.multi_brain import get_brain_dashboard
+            return json.dumps(get_brain_dashboard(), ensure_ascii=False)[:1200]
+
+        if action == "brain_discover":
+            from core.multi_brain import discover_provider_models
+            return json.dumps(discover_provider_models(query or "ollama"), ensure_ascii=False)[:1200]
+
+        if action == "brain_chat":
+            from core.multi_brain import chat_with_fallback
+            return json.dumps(chat_with_fallback(query or "Hello AYAT"), ensure_ascii=False)[:1200]
+
+        if action == "github_tool":
+            from core.dev_integrations import github_user_repos
+            return json.dumps(github_user_repos(), ensure_ascii=False)[:1200]
+
+        if action == "vercel_tool":
+            from core.dev_integrations import vercel_list_projects
+            return json.dumps(vercel_list_projects(), ensure_ascii=False)[:1200]
 
         return f"Unknown ayat_suite action '{action}'."
     except Exception as e:

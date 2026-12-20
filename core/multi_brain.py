@@ -1,0 +1,403 @@
+"""
+core/multi_brain.py — Intelligent Multi-Provider AI Brain Router for AYAT.
+
+Integrates:
+  - Gemini & Gemini Live (via core.gemini)
+  - OpenRouter, DeepSeek, NVIDIA NIM, Hugging Face, Groq, AI/ML API
+  - Ollama (offline local fallback)
+  - Sarvam AI (Hindi/Hinglish STT & TTS)
+
+Loads credentials securely from environment variables (supporting multiple
+comma-separated keys for quota rotation), ignores unconfigured providers,
+caches responses, enforces rate-limit cooldowns, injects shared persistent
+memory across all models, and tracks availability & latency.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from core.security_hub import audit_event
+from core.voice_guard import build_personality_context
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+STATS_FILE = BASE_DIR / "config" / "brain_stats.json"
+
+_lock = threading.RLock()
+_cooldowns: dict[str, float] = {}
+_key_idx: dict[str, int] = {}
+_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+_CACHE_TTL = 180.0
+_CACHE_MAX = 128
+
+PROVIDERS: dict[str, dict[str, Any]] = {
+    "gemini": {
+        "label": "Google Gemini & Live",
+        "env_keys": ("GEMINI_API_KEYS", "GEMINI_API_KEY"),
+        "base_url": "gemini_sdk",
+        "default_model": "gemini-3.5-flash",
+        "free_or_local": True,
+        "caps": ("voice", "vision", "coding", "reasoning", "automation"),
+    },
+    "ollama": {
+        "label": "Ollama (Offline Local)",
+        "env_keys": (),
+        "base_url": "http://127.0.0.1:11434/v1",
+        "tags_url": "http://127.0.0.1:11434/api/tags",
+        "default_model": "llama3.2",
+        "free_or_local": True,
+        "caps": ("coding", "reasoning", "automation", "offline"),
+    },
+    "groq": {
+        "label": "Groq",
+        "env_keys": ("GROQ_API_KEYS", "GROQ_API_KEY"),
+        "base_url": "https://api.groq.com/openai/v1",
+        "default_model": "llama-3.3-70b-versatile",
+        "free_or_local": True,
+        "caps": ("fast", "coding", "reasoning", "automation"),
+    },
+    "openrouter": {
+        "label": "OpenRouter",
+        "env_keys": ("OPENROUTER_API_KEYS", "OPENROUTER_API_KEY"),
+        "base_url": "https://openrouter.ai/api/v1",
+        "default_model": "meta-llama/llama-3.3-70b-instruct:free",
+        "free_or_local": True,
+        "caps": ("vision", "coding", "reasoning", "automation"),
+    },
+    "deepseek": {
+        "label": "DeepSeek",
+        "env_keys": ("DEEPSEEK_API_KEYS", "DEEPSEEK_API_KEY"),
+        "base_url": "https://api.deepseek.com/v1",
+        "default_model": "deepseek-chat",
+        "free_or_local": False,
+        "caps": ("coding", "reasoning"),
+    },
+    "nvidia": {
+        "label": "NVIDIA NIM",
+        "env_keys": ("NVIDIA_API_KEYS", "NVIDIA_API_KEY"),
+        "base_url": "https://integrate.api.nvidia.com/v1",
+        "default_model": "meta/llama-3.1-70b-instruct",
+        "free_or_local": True,
+        "caps": ("coding", "reasoning", "vision"),
+    },
+    "huggingface": {
+        "label": "Hugging Face Inference",
+        "env_keys": ("HF_TOKENS", "HF_TOKEN", "HUGGINGFACE_API_KEY"),
+        "base_url": "https://router.huggingface.co/v1",
+        "default_model": "Qwen/Qwen2.5-72B-Instruct",
+        "free_or_local": True,
+        "caps": ("coding", "reasoning"),
+    },
+    "aimlapi": {
+        "label": "AI/ML API",
+        "env_keys": ("AIML_API_KEYS", "AIML_API_KEY"),
+        "base_url": "https://api.aimlapi.com/v1",
+        "default_model": "gpt-4o-mini",
+        "free_or_local": False,
+        "caps": ("coding", "reasoning", "vision"),
+    },
+    "sarvam": {
+        "label": "Sarvam AI (Hindi/Hinglish STT & TTS)",
+        "env_keys": ("SARVAM_API_KEYS", "SARVAM_API_KEY"),
+        "base_url": "https://api.sarvam.ai",
+        "default_model": "bulbul:v2",
+        "free_or_local": False,
+        "caps": ("voice", "hindi_stt", "hindi_tts"),
+    },
+}
+
+TASK_ROUTING: dict[str, tuple[str, ...]] = {
+    "voice": ("gemini", "sarvam"),
+    "fast": ("groq", "ollama", "gemini", "openrouter", "nvidia", "huggingface"),
+    "coding": ("ollama", "deepseek", "openrouter", "groq", "nvidia", "gemini", "huggingface", "aimlapi"),
+    "reasoning": ("deepseek", "openrouter", "nvidia", "gemini", "groq", "huggingface", "ollama", "aimlapi"),
+    "vision": ("gemini", "openrouter", "nvidia", "aimlapi"),
+    "automation": ("groq", "ollama", "gemini", "openrouter", "deepseek"),
+    "offline": ("ollama",),
+}
+
+
+def _get_keys(provider_id: str) -> list[str]:
+    meta = PROVIDERS.get(provider_id) or {}
+    keys: list[str] = []
+    for env_name in meta.get("env_keys", ()):
+        raw = os.environ.get(env_name, "").strip()
+        if raw:
+            for part in raw.split(","):
+                p = part.strip()
+                if len(p) > 8 and p not in keys:
+                    keys.append(p)
+    if provider_id == "gemini" and not keys:
+        try:
+            from memory.config_manager import get_gemini_key
+            gk = str(get_gemini_key() or "").strip()
+            if len(gk) > 15:
+                keys.append(gk)
+        except Exception:
+            pass
+    return keys
+
+
+def _next_key(provider_id: str) -> str | None:
+    keys = _get_keys(provider_id)
+    if not keys:
+        return None
+    with _lock:
+        idx = _key_idx.get(provider_id, 0) % len(keys)
+        _key_idx[provider_id] = idx + 1
+        return keys[idx]
+
+
+def _record_stat(provider_id: str, ok: bool, latency_ms: float, model: str = "") -> None:
+    with _lock:
+        data = {}
+        try:
+            if STATS_FILE.exists():
+                data = json.loads(STATS_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            data = {}
+        st = data.get(provider_id, {"calls": 0, "ok": 0, "fail": 0, "last_ms": 0.0, "model": ""})
+        st["calls"] += 1
+        if ok:
+            st["ok"] += 1
+        else:
+            st["fail"] += 1
+        st["last_ms"] = round(latency_ms, 1)
+        if model:
+            st["model"] = model
+        st["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+        data[provider_id] = st
+        STATS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        STATS_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def get_brain_dashboard() -> dict[str, Any]:
+    stats = {}
+    try:
+        if STATS_FILE.exists():
+            stats = json.loads(STATS_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        pass
+    rows = []
+    for pid, meta in PROVIDERS.items():
+        keys = _get_keys(pid)
+        configured = bool(keys) or pid == "ollama"
+        rows.append({
+            "id": pid,
+            "label": meta["label"],
+            "configured": configured,
+            "key_count": len(keys),
+            "default_model": meta["default_model"],
+            "free_or_local": meta["free_or_local"],
+            "caps": list(meta["caps"]),
+            "stats": stats.get(pid, {}),
+        })
+    return {"providers": rows, "task_routing": {k: list(v) for k, v in TASK_ROUTING.items()}}
+
+
+def discover_provider_models(provider_id: str, timeout: float = 6.0) -> dict[str, Any]:
+    meta = PROVIDERS.get(provider_id)
+    if not meta:
+        return {"ok": False, "error": f"Unknown provider: {provider_id}"}
+    if provider_id == "gemini":
+        from core.upgrader import discover_and_upgrade_models
+        return discover_and_upgrade_models()
+    if provider_id == "sarvam":
+        return {"ok": bool(_get_keys("sarvam")), "models": ["bulbul:v2", "saarika:v2"], "note": "Sarvam Speech API"}
+
+    key = _next_key(provider_id)
+    if provider_id != "ollama" and not key:
+        return {"ok": False, "configured": False, "error": f"{meta['label']} key not set in environment."}
+
+    url = meta.get("tags_url") if provider_id == "ollama" else f"{meta['base_url']}/models"
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    t0 = time.perf_counter()
+    try:
+        with httpx.Client(timeout=timeout) as client:
+            r = client.get(url, headers=headers)
+        dt = round((time.perf_counter() - t0) * 1000, 1)
+        if r.status_code != 200:
+            _record_stat(provider_id, False, dt)
+            return {"ok": False, "status": r.status_code, "latency_ms": dt, "error": r.text[:160]}
+        body = r.json()
+        if provider_id == "ollama":
+            models = [m.get("name") for m in (body.get("models") or []) if m.get("name")]
+        else:
+            models = [m.get("id") for m in (body.get("data") or []) if m.get("id")][:25]
+        _record_stat(provider_id, True, dt, models[0] if models else meta["default_model"])
+        return {"ok": True, "provider": provider_id, "latency_ms": dt, "models": models}
+    except Exception as e:
+        dt = round((time.perf_counter() - t0) * 1000, 1)
+        _record_stat(provider_id, False, dt)
+        return {"ok": False, "provider": provider_id, "latency_ms": dt, "error": str(e)}
+
+
+def _shared_system_prompt() -> str:
+    mem_str = ""
+    try:
+        from memory.memory_manager import format_memory_for_prompt, load_memory
+        mem_str = format_memory_for_prompt(load_memory())
+    except Exception:
+        pass
+    return (
+        "You are AYAT, Tarik's sweet, intelligent Indian Muslim AI companion.\n"
+        + build_personality_context()
+        + ("\n" + mem_str if mem_str else "")
+    )
+
+
+def select_provider_chain(task_type: str = "reasoning") -> list[str]:
+    order = TASK_ROUTING.get(task_type, TASK_ROUTING["reasoning"])
+    now = time.monotonic()
+    usable: list[str] = []
+    for pid in order:
+        if _cooldowns.get(pid, 0.0) > now:
+            continue
+        if pid in ("ollama", "gemini") or _get_keys(pid):
+            if pid == "gemini" and not _get_keys("gemini"):
+                continue
+            usable.append(pid)
+    return usable
+
+
+def chat_with_fallback(prompt: str, task_type: str = "reasoning", timeout: float = 20.0) -> dict[str, Any]:
+    """Execute prompt through intelligent task routing + multi-provider fallback."""
+    cache_key = f"{task_type}:{prompt[:200]}"
+    now = time.monotonic()
+    if cache_key in _cache:
+        ts, val = _cache[cache_key]
+        if now - ts < _CACHE_TTL:
+            return {**val, "cached": True}
+
+    chain = select_provider_chain(task_type)
+    if not chain:
+        return {"ok": False, "error": "No configured AI providers or local Ollama reachable."}
+
+    sys_prompt = _shared_system_prompt()
+    errors: list[str] = []
+
+    for pid in chain:
+        if pid == "sarvam":
+            continue
+        t0 = time.perf_counter()
+        if pid == "gemini":
+            try:
+                from core import gemini
+                tier = gemini.FAST if task_type == "fast" else gemini.SMART
+                txt = gemini.text(f"{sys_prompt}\n\nUser: {prompt}", tier=tier)
+                dt = round((time.perf_counter() - t0) * 1000, 1)
+                if txt:
+                    _record_stat("gemini", True, dt, tier)
+                    res = {"ok": True, "provider": "gemini", "model": tier, "latency_ms": dt, "text": txt, "cached": False}
+                    _store_cache(cache_key, res)
+                    return res
+            except Exception as e:
+                errors.append(f"gemini: {e}")
+                _record_stat("gemini", False, (time.perf_counter() - t0) * 1000)
+            continue
+
+        meta = PROVIDERS[pid]
+        key = _next_key(pid)
+        headers = {"Content-Type": "application/json"}
+        if key:
+            headers["Authorization"] = f"Bearer {key}"
+        payload = {
+            "model": meta["default_model"],
+            "messages": [
+                {"role": "system", "content": sys_prompt},
+                {"role": "user", "content": prompt},
+            ],
+            "temperature": 0.6,
+        }
+        try:
+            with httpx.Client(timeout=timeout) as client:
+                r = client.post(f"{meta['base_url']}/chat/completions", headers=headers, json=payload)
+            dt = round((time.perf_counter() - t0) * 1000, 1)
+            if r.status_code == 429:
+                _cooldowns[pid] = time.monotonic() + 120.0
+                _record_stat(pid, False, dt)
+                errors.append(f"{pid}: 429 rate limited")
+                continue
+            if r.status_code != 200:
+                _record_stat(pid, False, dt)
+                errors.append(f"{pid}: HTTP {r.status_code}")
+                continue
+            txt = ((r.json().get("choices") or [{}])[0].get("message") or {}).get("content", "")
+            if txt:
+                _record_stat(pid, True, dt, meta["default_model"])
+                res = {"ok": True, "provider": pid, "model": meta["default_model"], "latency_ms": dt, "text": txt, "cached": False}
+                _store_cache(cache_key, res)
+                return res
+        except Exception as e:
+            dt = round((time.perf_counter() - t0) * 1000, 1)
+            _record_stat(pid, False, dt)
+            errors.append(f"{pid}: {e}")
+
+    return {"ok": False, "error": "All providers in fallback chain failed", "details": errors}
+
+
+def _store_cache(k: str, v: dict[str, Any]) -> None:
+    if len(_cache) >= _CACHE_MAX:
+        _cache.pop(next(iter(_cache)))
+    _cache[k] = (time.monotonic(), v)
+
+
+# ── Sarvam AI Hindi / Hinglish STT & TTS ──────────────────────────────────────
+
+def sarvam_tts(text: str, language_code: str = "hi-IN", speaker: str = "anushka") -> dict[str, Any]:
+    key = _next_key("sarvam")
+    if not key:
+        return {"ok": False, "error": "SARVAM_API_KEY not set in environment."}
+    t0 = time.perf_counter()
+    try:
+        with httpx.Client(timeout=15.0) as client:
+            r = client.post(
+                "https://api.sarvam.ai/text-to-speech",
+                headers={"api-subscription-key": key, "Content-Type": "application/json"},
+                json={
+                    "inputs": [text[:500]],
+                    "target_language_code": language_code,
+                    "speaker": speaker,
+                    "model": "bulbul:v2",
+                },
+            )
+        dt = round((time.perf_counter() - t0) * 1000, 1)
+        if r.status_code != 200:
+            _record_stat("sarvam", False, dt)
+            return {"ok": False, "status": r.status_code, "error": r.text[:200]}
+        audios = r.json().get("audios") or []
+        audio_bytes = base64.b64decode(audios[0]) if audios else b""
+        _record_stat("sarvam", True, dt, "bulbul:v2")
+        return {"ok": True, "latency_ms": dt, "bytes": len(audio_bytes), "audio_wav": audio_bytes}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
+def sarvam_stt(wav_bytes: bytes, language_code: str = "hi-IN") -> dict[str, Any]:
+    key = _next_key("sarvam")
+    if not key:
+        return {"ok": False, "error": "SARVAM_API_KEY not set in environment."}
+    t0 = time.perf_counter()
+    try:
+        with httpx.Client(timeout=15.0) as client:
+            r = client.post(
+                "https://api.sarvam.ai/speech-to-text",
+                headers={"api-subscription-key": key},
+                files={"file": ("audio.wav", wav_bytes, "audio/wav")},
+                data={"model": "saarika:v2", "language_code": language_code},
+            )
+        dt = round((time.perf_counter() - t0) * 1000, 1)
+        if r.status_code != 200:
+            _record_stat("sarvam", False, dt)
+            return {"ok": False, "status": r.status_code, "error": r.text[:200]}
+        _record_stat("sarvam", True, dt, "saarika:v2")
+        return {"ok": True, "latency_ms": dt, "transcript": r.json().get("transcript", "")}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}

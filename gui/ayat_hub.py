@@ -417,15 +417,19 @@ class AyatControlCenter(QWidget):
         l.addLayout(self._row(self._btn("REGISTER MCP", _m_add2), self._btn("HEALTH CHECK", _m_hc), self._btn("REMOVE MCP", _m_del), self._btn("SYNC WORLD APIS", _api_sync), self._btn("SEARCH", _m_ref2)))
         l.addWidget(o14, 1); _m_ref2(); self._stack.addWidget(p)
 
-        # 15. Automatic Improvements (OODA)
-        p, l = self._page("Automatic Improvements (OODA + Upstream Sync)")
+        # 15. AI Brain & Automatic Improvements (OODA)
+        p, l = self._page("AI Brain Dashboard & Automatic Improvements")
+        from core.multi_brain import PROVIDERS as _MB_PROVS, discover_provider_models, get_brain_dashboard
+        mb_box = QComboBox(); mb_box.addItems(list(_MB_PROVS.keys()))
         o15 = self._out()
         l.addLayout(self._row(
-            self._btn("RUN OODA & MODEL UPGRADE", lambda: o15.setPlainText(json.dumps(__import__("core.ooda_improver", fromlist=["x"]).run_ooda_cycle(True), indent=2))),
-            self._btn("CHECK UPSTREAM MARK-LVIII", lambda: o15.setPlainText(json.dumps(__import__("core.upgrader", fromlist=["x"]).check_upstream_updates(True), indent=2))),
-            self._btn("HISTORY", lambda: o15.setPlainText(json.dumps(__import__("core.ooda_improver", fromlist=["x"]).get_history(), indent=2))),
+            mb_box,
+            self._btn("BRAIN STATUS", lambda: o15.setPlainText(json.dumps(get_brain_dashboard(), indent=2))),
+            self._btn("TEST PROVIDER", lambda: o15.setPlainText(json.dumps(discover_provider_models(mb_box.currentText()), indent=2))),
+            self._btn("RUN OODA", lambda: o15.setPlainText(json.dumps(__import__("core.ooda_improver", fromlist=["x"]).run_ooda_cycle(True), indent=2))),
+            self._btn("UPSTREAM", lambda: o15.setPlainText(json.dumps(__import__("core.upgrader", fromlist=["x"]).check_upstream_updates(True), indent=2))),
         ))
-        l.addWidget(o15, 1); self._stack.addWidget(p)
+        l.addWidget(o15, 1); o15.setPlainText(json.dumps(get_brain_dashboard(), indent=2)); self._stack.addWidget(p)
 
         # 16. Security & Permissions
         p, l = self._page("Security, Permissions & Brain Integrity")
