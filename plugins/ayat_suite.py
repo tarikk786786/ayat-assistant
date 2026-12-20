@@ -184,7 +184,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
 
         if action == "brain_status":
             from core.multi_brain import get_brain_dashboard
-            return json.dumps(get_brain_dashboard(), ensure_ascii=False)[:1200]
+            return json.dumps(get_brain_dashboard(), ensure_ascii=False)
 
         if action == "brain_discover":
             from core.multi_brain import discover_provider_models
