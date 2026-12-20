@@ -31,6 +31,9 @@ dist/
 
 # ── Virtual environments ──────────────────────────────────────────────────────
 .venv/
+evaluation/.venv/
+evaluation/logs/
+evaluation/results/
 venv/
 env/
 ENV/

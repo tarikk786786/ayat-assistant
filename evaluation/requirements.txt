@@ -1,0 +1,6 @@
+deepeval==4.3.7
+pytest
+ruff
+coverage
+pandas
+plotly
