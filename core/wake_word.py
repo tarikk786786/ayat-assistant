@@ -238,6 +238,12 @@ class WakeWordDetector:
         if not self._running:
             return
         try:
+            from core.security_hub import is_permitted
+            if not is_permitted("mic_enabled"):
+                return
+        except Exception:
+            pass
+        try:
             # frame_int16 is a numpy int16 array (possibly 2-D mono) — flatten to 1-D
             data = frame_int16[:, 0].copy() if getattr(frame_int16, "ndim", 1) > 1 else frame_int16.copy()
             self._queue.put_nowait(data)

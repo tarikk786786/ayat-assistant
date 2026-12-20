@@ -1,12 +1,13 @@
 {
   "recorded_at": 1797781733,
   "hashes": {
-    "main.py": "5c2da59bf6d9984c1fece19e9dff5e83bf78afa5546a620d81361d1cf2c915a6",
-    "core/gemini.py": "1ec94446c6e560c2b575423dec5474bbc49b1a1986602ddc035c1b4ef8d1367c",
-    "core/llm_client.py": "bfce47154765f61c3135eb76913e503ab4dc810c753fec10d3cf585c262479ad",
-    "core/tasks/brain.py": "bc0131df3bd42c6035a080d51b4e454894a96c574185166cbb8a61777066cd3f",
-    "core/tasks/engine.py": "c3b3dd32ff3acf12a7bc83e6458458e6356298c98e53245cece64c17b08d0675",
-    "providers/engine_pipeline.py": "164f267b0b3ba9d996989fb951a6675cadda1170a566b6126350e0534ac83ff0"
+    "main.py": "bc717d33eb0ffcf8fc7ed12bee6540390b225d4929c1c44f1fb4029d848d4e25",
+    "core/gemini.py": "5327f37025f989c5ba95021640076fcc5c5a159c51de09a94042672ba2d50077",
+    "core/llm_client.py": "54734db111f162db7fd87b21fceb0176e02e67daece4e755948cbafbb5f72ceb",
+    "core/tasks/brain.py": "56641aaf705b4b0c2e2225eff7f88d69e4c7503a1824e45a4e33d341970fcfc5",
+    "core/tasks/engine.py": "69743b53efba46fee0fcc8df98926c2ce7a7c3b8d1bef415dc59deaad4dae4d8",
+    "providers/engine_pipeline.py": "7b9a41b06266c59d1d34ac451a8015d278c80f8648952c78b26d70ff496787e1"
   },
-  "note": "main.py hash updated after minimal 11-line non-brain phone audio transport hook"
+  "note": "main.py hash updated after minimal 11-line non-brain phone audio transport hook",
+  "line_ending_normalized": "lf"
 }

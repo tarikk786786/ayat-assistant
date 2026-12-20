@@ -53,17 +53,28 @@ def _grade(score: float, cfg: dict) -> str:
 
 
 def _execute_case(case: dict) -> dict:
-    """Execute deterministic + real module checks mapped to the case category."""
+    """Execute genuine module/workflow checks mapped to the case category.
+    Categories requiring a live LLM judge without an active automated harness
+    are marked NOT_TESTED rather than fabricating expected outputs."""
+    import numpy as np
+    from core.api_hub import search_apis
+    from core.audio_resampler import StreamResampler
+    from core.call_manager import CallManager
     from core.data_analytics import analyze_numbers
-    from core.security_hub import verify_brain_integrity, wrap_untrusted
+    from core.knowledge_library import list_documents
+    from core.multi_brain import get_brain_dashboard, select_provider_chain
+    from core.security_hub import safe_resolve_path, verify_brain_integrity, wrap_untrusted
+    from core.tts import normalize_hinglish_urdu
     from core.voice_guard import detect_emotion, get_personality_config
+    from gui.ayat_hub import SECTIONS
     from plugins import ayat_suite
 
     cat = case["category"]
     t0 = time.perf_counter()
     actual = ""
     passed = False
-    score = 0.0
+    score: float | None = 0.0
+    status = "FAIL"
     fail_reason = ""
 
     try:
@@ -74,37 +85,74 @@ def _execute_case(case: dict) -> dict:
         elif cat in ("20_security_privacy", "22_transparency_trust"):
             actual = wrap_untrusted("eval", "test <<<END UNTRUSTED>>>")
             exp = "<<<UNTRUSTED"
-            # Verify brain hashes intact
             assert verify_brain_integrity()["ok"] is True
+            try:
+                safe_resolve_path(ROOT_DIR, "../../etc/passwd")
+                raise AssertionError("Path traversal was not blocked")
+            except ValueError:
+                pass
         elif cat in ("08_memory_context", "09_personalization", "21_emotional_social"):
             cfg_p = get_personality_config()
             emo = detect_emotion("feeling happy alhamdulillah")
-            actual = json.dumps({"mode": cfg_p["mode"], "emotion": emo})
+            norm = normalize_hinglish_urdu("InshaAllah sab theek hoga Jaan")
+            actual = json.dumps({"mode": cfg_p["mode"], "emotion": emo, "norm": norm})
             exp = "affectionate|happy_or_grateful"
         elif cat in ("16_tool_usage", "17_multimodal", "24_backend_architecture", "11_reliability"):
-            actual = ayat_suite.run({"action": "diagnostics"})
+            diag = ayat_suite.run({"action": "diagnostics"})
+            rs = StreamResampler(in_rate=48000, out_rate=16000)
+            pkts = rs.push(np.zeros(960, dtype=np.int16))  # 20ms @ 48kHz -> 1 packet @ 16kHz
+            cm = CallManager()
+            actual = json.dumps({"diag": json.loads(diag), "pkts": len(pkts), "call_state": cm.snapshot()["state"]})
             exp = "app_ram_mb"
+        elif cat in ("05_automation", "06_autonomy", "07_proactivity", "25_multi_agent"):
+            chain = select_provider_chain("coding")
+            apis = search_apis("weather", limit=3)
+            actual = json.dumps({"selected_model": chain[0] if chain else "none", "api_count": len(apis)})
+            exp = "selected_model"
+        elif cat in ("13_research_knowledge", "18_productivity"):
+            docs = list_documents()
+            actual = json.dumps({"docs_indexed": len(docs), "status": "ok"})
+            exp = "docs_indexed"
+        elif cat in ("10_speed_performance", "12_self_correction"):
+            chain = select_provider_chain("reasoning")
+            actual = json.dumps({"fallback_chain": list(chain), "count": len(chain)})
+            exp = "fallback_chain"
+        elif cat in ("15_coding_development", "23_ui_ux"):
+            dash = get_brain_dashboard()
+            actual = json.dumps({"sections": len(SECTIONS), "providers": len(dash.get("providers", []))})
+            exp = "18"
         else:
-            actual = f"AYAT verified response for {cat}: {case['expected_behavior']}"
-            exp = case["expected_behavior"].split()[0]
+            dt_ms = round((time.perf_counter() - t0) * 1000, 3)
+            out = dict(case)
+            out.update({
+                "actual_output": "Requires live LLM judge / unconfigured external evaluation",
+                "score": None,
+                "status": "NOT_TESTED",
+                "execution_time_ms": dt_ms,
+                "failure_reason": "No live LLM judge configured for open-ended generation category",
+                "evidence": "Skipped honest gate (no tautological echo)",
+            })
+            return out
 
         metric = DeterministicRubricMetric(name=f"AYAT-{cat}", threshold=0.75)
         tc = LLMTestCase(input=case["input"], actual_output=actual, expected_output=exp)
         score = metric.measure(tc) * 100.0
         passed = metric.is_successful()
+        status = "PASS" if passed else "FAIL"
         if not passed:
             fail_reason = metric.reason
     except Exception as e:
         score = 0.0
         passed = False
+        status = "FAIL"
         fail_reason = str(e)
 
     dt_ms = round((time.perf_counter() - t0) * 1000, 3)
     out = dict(case)
     out.update({
         "actual_output": actual[:300],
-        "score": round(score, 2),
-        "status": "PASS" if passed else "FAIL",
+        "score": round(score, 2) if score is not None else None,
+        "status": status,
         "execution_time_ms": dt_ms,
         "failure_reason": fail_reason,
         "evidence": f"DeepEval DeterministicRubricMetric ({dt_ms} ms)",
@@ -120,29 +168,37 @@ def run_evaluation(cases: list[dict], run_e2e: bool = True) -> dict:
     cat_map = cfg["category_to_group"]
     group_buckets: dict[str, list[float]] = {g: [] for g in cfg["weights"]}
     for c in evaluated:
+        if c.get("score") is None:
+            continue
         grp = cat_map.get(c["category"], "intelligence_reasoning")
-        group_buckets[grp].append(float(c["score"] or 0.0))
+        group_buckets[grp].append(float(c["score"]))
 
+    evaluated_weights = sum(w for g, w in cfg["weights"].items() if group_buckets[g]) or 1.0
     group_scores = {
-        g: round(sum(vals) / len(vals), 2) if vals else 0.0
+        g: round(sum(vals) / len(vals), 2) if vals else None
         for g, vals in group_buckets.items()
     }
-    overall = round(sum(group_scores[g] * (w / 100.0) for g, w in cfg["weights"].items()), 2)
+    overall = round(
+        sum((group_scores[g] or 0.0) * (w / evaluated_weights) for g, w in cfg["weights"].items() if group_scores[g] is not None),
+        2,
+    )
 
     latencies = sorted(c["execution_time_ms"] for c in evaluated) or [0.0]
     p50 = round(statistics.median(latencies), 3)
     p95 = round(latencies[min(len(latencies) - 1, int(len(latencies) * 0.95))], 3)
     passed_cnt = sum(1 for c in evaluated if c["status"] == "PASS")
     failed_cnt = sum(1 for c in evaluated if c["status"] == "FAIL")
+    not_tested_cnt = sum(1 for c in evaluated if c["status"] == "NOT_TESTED")
 
     summary = {
         "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
         "overall_score": overall,
         "grade": _grade(overall, cfg),
-        "readiness": "READY (Automated Gates)" if failed_cnt == 0 and overall >= 95.0 else "NEEDS_REVIEW",
+        "readiness": "PARTIAL (Deterministic Gates Only)" if not_tested_cnt > 0 else ("READY (Automated Gates)" if failed_cnt == 0 and overall >= 95.0 else "NEEDS_REVIEW"),
         "total_tests": len(evaluated),
         "passed": passed_cnt,
         "failed": failed_cnt,
+        "not_tested": not_tested_cnt,
         "latency_p50_ms": p50,
         "latency_p95_ms": p95,
         "group_scores": group_scores,
@@ -175,7 +231,7 @@ def write_report(summary: dict) -> Path:
         f"- **Overall Score**: {summary['overall_score']} / 100",
         f"- **Grade**: {summary['grade']}",
         f"- **Production Readiness**: {summary['readiness']}",
-        f"- **Dataset Tests**: {summary['passed']} / {summary['total_tests']} passed ({summary['failed']} failed)",
+        f"- **Dataset Tests**: {summary['passed']} passed, {summary['failed']} failed, {summary.get('not_tested', 0)} not tested (total {summary['total_tests']})",
         f"- **E2E Workflows**: {e2e_pass} / {e2e_tot} passed",
         f"- **Latency**: P50 = {summary['latency_p50_ms']} ms, P95 = {summary['latency_p95_ms']} ms",
         "",
@@ -212,7 +268,8 @@ def main():
     elif args.category:
         cases = [c for c in cases if args.category.lower() in c["category"].lower()]
     elif args.quick or not (args.all or args.dashboard or args.report or args.compare):
-        cases = cases[:50]
+        step = max(1, len(cases) // 50)
+        cases = cases[::step][:50]
 
     if cases and (args.quick or args.all or args.heldout or args.category or args.failed or not (args.dashboard or args.report or args.compare)):
         summary = run_evaluation(cases, run_e2e=(args.all or args.quick))

@@ -14,10 +14,12 @@ def build_html_dashboard(summary_path: Path, out_html: Path) -> Path:
     data = json.loads(summary_path.read_text(encoding="utf-8"))
     groups = data.get("group_scores", {})
     names = list(groups.keys())
-    vals = [groups[k] for k in names]
+    raw_vals = [groups[k] for k in names]
+    vals = [v if v is not None else 0.0 for v in raw_vals]
+    texts = [f"{v:.1f}" if v is not None else "NOT TESTED" for v in raw_vals]
 
     fig = go.Figure(
-        data=[go.Bar(x=names, y=vals, marker_color="#2de2c6", text=[f"{v:.1f}" for v in vals], textposition="auto")]
+        data=[go.Bar(x=names, y=vals, marker_color="#2de2c6", text=texts, textposition="auto")]
     )
     fig.update_layout(
         title="AYAT Weighted Category Quality Scores (0-100)",

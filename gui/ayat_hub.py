@@ -43,6 +43,7 @@ SECTIONS = [
 
 class AyatControlCenter(QWidget):
     closed = pyqtSignal()
+    _nearby_sig = pyqtSignal(str, str, bool)
     _OW, _OH = 860, 600
 
     def __init__(self, parent=None):
@@ -408,24 +409,39 @@ class AyatControlCenter(QWidget):
         s_i = QCheckBox("Instagram"); s_i.setChecked(True)
         o13 = self._out()
         o13.setPlainText("Click FETCH or open this tab to load live nearby news, weather, YouTube & Instagram updates...")
+        def _on_nearby_loaded(city_name: str, txt: str, push_hud: bool):
+            try:
+                o13.setPlainText(txt)
+                if push_hud and self.window() is not None and hasattr(self.window(), "_content_sig"):
+                    self.window()._content_sig.emit(f"NEWS — {city_name} Nearby & Alerts", txt)
+            except RuntimeError:
+                pass
+        self._nearby_sig.connect(_on_nearby_loaded)
+
         def _nb_go(push_hud=False):
             import threading
-            from PyQt6.QtCore import QTimer
             from core.nearby_alerts import fetch_nearby_news_and_alerts, save_alerts_config
             c = city_in.text().strip() or "Kolkata"
+            selected = [
+                name for name, cb in (
+                    ("weather", s_w),
+                    ("news", s_n),
+                    ("youtube", s_y),
+                    ("instagram", s_i),
+                ) if cb.isChecked()
+            ]
+            if not selected:
+                o13.setPlainText("Select at least one source (Weather, Google News, YouTube, Instagram).")
+                return
             ac = get_alerts_config(); ac["city"] = c; save_alerts_config(ac)
             o13.setPlainText(f"Loading live nearby news & alerts for {c}...")
             def _work():
-                res = fetch_nearby_news_and_alerts(c)
-                txt = res.get("digest") or json.dumps(res, indent=2)
-                def _apply():
-                    try:
-                        o13.setPlainText(txt)
-                        if push_hud and self.window() is not None and hasattr(self.window(), "_content_sig"):
-                            self.window()._content_sig.emit(f"NEWS — {c} Nearby & Alerts", txt)
-                    except RuntimeError:
-                        pass
-                QTimer.singleShot(0, _apply)
+                try:
+                    res = fetch_nearby_news_and_alerts(c, sources=selected)
+                    txt = res.get("digest") or json.dumps(res, indent=2)
+                except Exception as exc:
+                    txt = f"Failed to load nearby news & alerts for {c}: {exc}"
+                self._nearby_sig.emit(c, txt, bool(push_hud))
             threading.Thread(target=_work, daemon=True).start()
         l.addLayout(self._row(s_w, s_n, s_y, s_i))
         l.addLayout(self._row(city_in, self._btn("FETCH NEARBY", lambda: _nb_go(False)), self._btn("SHOW IN HUD NEWS", lambda: _nb_go(True))))

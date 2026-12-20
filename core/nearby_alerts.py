@@ -136,40 +136,46 @@ _CLICKBAIT_RE = re.compile(r"(sponsored|advertisement|promo code|buy now|shockin
 _URGENT_RE = re.compile(r"(alert|warning|breaking|urgent|emergency|traffic|flood|storm|rain|cyclone|strike|advisory|closed)", re.I)
 
 
-def fetch_nearby_news_and_alerts(city: str | None = None, limit: int = 5) -> dict[str, Any]:
+def fetch_nearby_news_and_alerts(
+    city: str | None = None,
+    limit: int = 5,
+    sources: set[str] | list[str] | tuple[str, ...] | None = None,
+) -> dict[str, Any]:
     """Location-aware smart feed: weather warnings, breaking/urgent local news,
     and public YouTube/Facebook/Instagram updates. Deduplicates, filters clickbait,
-    and hides empty sections automatically."""
+    and hides empty or unselected sections automatically."""
     from core.discovery_engine import fetch_rss_feed, search_web_ddg
     from core.security_hub import wrap_untrusted
 
+    active = {s.lower() for s in sources} if sources is not None else {"weather", "news", "youtube", "instagram", "facebook"}
     cfg = get_alerts_config()
     target = (city or detect_current_city_if_permitted() or cfg.get("city") or "Kolkata").strip()
-    weather = fetch_city_weather(target)
+    weather = fetch_city_weather(target) if "weather" in active else {"ok": False, "skipped": True}
 
-    # 1. Local & Breaking News via Google News RSS
-    q_enc = urllib.parse.quote_plus(f"{target} breaking OR alert OR traffic OR news")
-    rss_url = f"https://news.google.com/rss/search?q={q_enc}&hl=en-IN&gl=IN&ceid=IN:en"
-    news_res = fetch_rss_feed(rss_url, limit=limit + 4)
-    raw_headlines = news_res.get("entries") or []
-
-    seen_titles: set[str] = set()
     headlines: list[dict[str, str]] = []
-    for h in raw_headlines:
-        t = (h.get("title") or "").strip()
-        key = re.sub(r"[^\w]", "", t.lower())[:48]
-        if not t or key in seen_titles or _CLICKBAIT_RE.search(t):
-            continue
-        seen_titles.add(key)
-        h["urgent"] = bool(_URGENT_RE.search(t))
-        headlines.append(h)
-    headlines.sort(key=lambda x: (not x.get("urgent", False)))
-    headlines = headlines[:limit]
+    if "news" in active:
+        # 1. Local & Breaking News via Google News RSS
+        q_enc = urllib.parse.quote_plus(f"{target} breaking OR alert OR traffic OR news")
+        rss_url = f"https://news.google.com/rss/search?q={q_enc}&hl=en-IN&gl=IN&ceid=IN:en"
+        news_res = fetch_rss_feed(rss_url, limit=limit + 4)
+        raw_headlines = news_res.get("entries") or []
 
-    # 2. Public YouTube / Facebook / Instagram updates (only shown if non-empty)
-    yt_items = (search_web_ddg(f"site:youtube.com {target} breaking news", limit=3).get("results") or [])
-    ig_items = (search_web_ddg(f"site:instagram.com {target} alert OR news", limit=2).get("results") or [])
-    fb_items = (search_web_ddg(f"site:facebook.com {target} traffic OR alert", limit=2).get("results") or [])
+        seen_titles: set[str] = set()
+        for h in raw_headlines:
+            t = (h.get("title") or "").strip()
+            key = re.sub(r"[^\w]", "", t.lower())[:48]
+            if not t or key in seen_titles or _CLICKBAIT_RE.search(t):
+                continue
+            seen_titles.add(key)
+            h["urgent"] = bool(_URGENT_RE.search(t))
+            headlines.append(h)
+        headlines.sort(key=lambda x: (not x.get("urgent", False)))
+        headlines = headlines[:limit]
+
+    # 2. Public YouTube / Facebook / Instagram updates (only shown if selected & non-empty)
+    yt_items = (search_web_ddg(f"site:youtube.com {target} breaking news", limit=3).get("results") or []) if "youtube" in active else []
+    ig_items = (search_web_ddg(f"site:instagram.com {target} alert OR news", limit=2).get("results") or []) if "instagram" in active else []
+    fb_items = (search_web_ddg(f"site:facebook.com {target} traffic OR alert", limit=2).get("results") or []) if "facebook" in active else []
 
     sections: list[str] = [f"📍 {target.upper()} · {time.strftime('%I:%M %p').lstrip('0')}"]
 

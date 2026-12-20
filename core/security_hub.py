@@ -22,6 +22,8 @@ BRAIN_HASH_FILE = CONFIG_DIR / "brain_hashes.json"
 
 _MAX_AUDIT_BYTES = 512 * 1024  # 512 KB rotating audit log
 _lock = threading.RLock()
+_perms_cache: dict[str, Any] | None = None
+_perms_mtime: float = -1.0
 
 DEFAULT_PERMISSIONS: dict[str, Any] = {
     "mic_enabled": True,
@@ -41,7 +43,14 @@ DEFAULT_PERMISSIONS: dict[str, Any] = {
 
 
 def _load_perms() -> dict[str, Any]:
+    global _perms_cache, _perms_mtime
     with _lock:
+        try:
+            mtime = PERMS_FILE.stat().st_mtime if PERMS_FILE.exists() else 0.0
+        except Exception:
+            mtime = 0.0
+        if _perms_cache is not None and mtime == _perms_mtime:
+            return dict(_perms_cache)
         data = dict(DEFAULT_PERMISSIONS)
         try:
             if PERMS_FILE.exists():
@@ -50,15 +59,23 @@ def _load_perms() -> dict[str, Any]:
                     data.update(raw)
         except Exception:
             pass
+        _perms_cache = dict(data)
+        _perms_mtime = mtime
         return data
 
 
 def _save_perms(data: dict[str, Any]) -> None:
+    global _perms_cache, _perms_mtime
     with _lock:
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
         tmp = PERMS_FILE.with_name(PERMS_FILE.name + ".tmp")
         tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
         tmp.replace(PERMS_FILE)
+        _perms_cache = dict(data)
+        try:
+            _perms_mtime = PERMS_FILE.stat().st_mtime
+        except Exception:
+            _perms_mtime = 0.0
 
 
 def get_permissions() -> dict[str, Any]:
@@ -211,9 +228,27 @@ def verify_brain_integrity() -> dict[str, Any]:
             results[rel] = {"ok": False, "status": "missing"}
             all_match = False
             continue
-        actual = hashlib.sha256(p.read_bytes()).hexdigest()
+        normalized = p.read_bytes().replace(b"\r\n", b"\n")
+        actual = hashlib.sha256(normalized).hexdigest()
         ok = actual == expected
         if not ok:
             all_match = False
         results[rel] = {"ok": ok, "status": "intact" if ok else "modified", "sha256": actual[:16]}
     return {"ok": all_match, "files": results}
+
+
+def refresh_brain_hashes() -> dict[str, str]:
+    """Recompute LF-normalized SHA-256 hashes for tracked brain files."""
+    if not BRAIN_HASH_FILE.exists():
+        return {}
+    data = json.loads(BRAIN_HASH_FILE.read_text(encoding="utf-8"))
+    recorded = data.get("hashes", {})
+    updated: dict[str, str] = {}
+    for rel in recorded:
+        p = BASE_DIR / rel
+        if p.exists():
+            updated[rel] = hashlib.sha256(p.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+    data["hashes"] = updated
+    data["line_ending_normalized"] = "lf"
+    BRAIN_HASH_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    return updated

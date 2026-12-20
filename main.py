@@ -1328,6 +1328,12 @@ class JarvisLive:
         if held:
             # Holding the key is also a way to wake it, so push-to-talk works
             # without having to say the wake word first.
+            try:
+                from core.security_hub import is_permitted
+                if not is_permitted("mic_enabled"):
+                    return
+            except Exception:
+                pass
             if self._wake_enabled and not self._awake:
                 self._awake = True
                 self._last_user_speech = time.monotonic()
@@ -1852,6 +1858,12 @@ class JarvisLive:
             # detector, which runs its model in ITS OWN thread — the cost here is
             # only a queue push, so the audio path is never slowed. When wake word
             # is off (default) or we're awake, this is a single boolean check.
+            try:
+                from core.security_hub import is_permitted
+                if not is_permitted("mic_enabled"):
+                    return
+            except Exception:
+                pass
             if self._wake_enabled and not self._awake:
                 det = self._wake_detector
                 if det is not None:
@@ -1904,7 +1916,12 @@ class JarvisLive:
             if self._ptt_enabled and not self._ptt_held:
                 return
             
-            if not self.ui.muted and not self._phone_active:
+            try:
+                from core.security_hub import is_permitted
+                mic_ok = is_permitted("mic_enabled")
+            except Exception:
+                mic_ok = True
+            if not self.ui.muted and not self._phone_active and mic_ok:
                 data = indata.tobytes()
                 def _enqueue_mic(pkt):
                     try:
@@ -2579,9 +2596,14 @@ class JarvisLive:
                 self._phone_active = False
                 continue
             self._phone_active = True   # phone is streaming — silence PC mic
+            try:
+                from core.security_hub import is_permitted
+                mic_ok = is_permitted("mic_enabled")
+            except Exception:
+                mic_ok = True
             with self._speaking_lock:
                 speaking = self._is_speaking
-            if speaking and not self.ui.muted:
+            if speaking and not self.ui.muted and mic_ok:
                 # Allow real-time barge-in during an active phone call if RMS is clear speech
                 try:
                     from core.call_manager import CALL_MANAGER
@@ -2590,7 +2612,7 @@ class JarvisLive:
                         speaking = False
                 except Exception:
                     pass
-            if not speaking and not self.ui.muted:
+            if not speaking and not self.ui.muted and mic_ok:
                 try:
                     self.out_queue.put_nowait(chunk)
                 except asyncio.QueueFull:
@@ -2627,7 +2649,13 @@ class JarvisLive:
                 if self.session:
                     # A remote command is deliberate control and the phone user
                     # has no desktop WAKE button — so it wakes JARVIS if asleep.
-                    if self._wake_enabled and not self._awake:
+                    try:
+                from core.security_hub import is_permitted
+                if not is_permitted("mic_enabled"):
+                    return
+            except Exception:
+                pass
+            if self._wake_enabled and not self._awake:
                         self.wake(reason="remote command")
                     await self.session.send_client_content(
                         turns={"role": "user", "parts": [{"text": text}]},
