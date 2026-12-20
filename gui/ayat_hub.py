@@ -235,7 +235,7 @@ class AyatControlCenter(QWidget):
         def _m_add():
             from memory.memory_manager import update_memory
             if mem_k.text().strip():
-                update_memory("preferences", mem_k.text().strip(), mem_v.text().strip())
+                update_memory({"preferences": {mem_k.text().strip(): {"value": mem_v.text().strip()}}})
                 _m_ref()
         l.addLayout(self._row(mem_k, mem_v, self._btn("SAVE FACT", _m_add), self._btn("REFRESH", _m_ref)))
         l.addWidget(o6, 1); _m_ref(); self._stack.addWidget(p)

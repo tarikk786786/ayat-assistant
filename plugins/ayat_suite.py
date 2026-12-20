@@ -160,7 +160,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         if action == "record_feedback":
             from memory.memory_manager import update_memory
             import time as _t
-            update_memory("feedback", f"fb_{int(_t.time())}", query)
+            update_memory({"feedback": {f"fb_{int(_t.time())}": {"value": query}}})
             return json.dumps({"ok": True, "saved_feedback": query})
 
         return f"Unknown ayat_suite action '{action}'."
