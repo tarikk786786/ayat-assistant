@@ -166,8 +166,13 @@ class AyatControlCenter(QWidget):
         def _v_mute():
             from core.voice_guard import emergency_mute_mic
             emergency_mute_mic(); _v_ref()
+        def _v_enroll():
+            from core.wake_word import record_and_enroll_hey_ayat
+            o2.setPlainText("Listening for 'Hey AYAT' (2.5 seconds)... Speak now!")
+            res = record_and_enroll_hey_ayat(2.5)
+            o2.setPlainText(json.dumps(res, indent=2))
         l.addLayout(self._row(wake_in, self._btn("SAVE WAKE PHRASE", _v_save)))
-        l.addLayout(self._row(self._btn("REFRESH AUDIO", _v_ref), self._btn("EMERGENCY MUTE MIC", _v_mute)))
+        l.addLayout(self._row(self._btn("ENROLL 'HEY AYAT' (2.5s MIC)", _v_enroll), self._btn("REFRESH AUDIO", _v_ref), self._btn("EMERGENCY MUTE MIC", _v_mute)))
         l.addWidget(o2, 1); _v_ref(); self._stack.addWidget(p)
 
         # 3. Mission Control

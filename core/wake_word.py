@@ -24,10 +24,43 @@ import threading
 from pathlib import Path
 from typing import Callable
 
-# Custom "Hey AYAT" ONNX path (user-trained). Falls back to openWakeWord's
-# pretrained "hey_jarvis" if models/hey_ayat.onnx is not present.
+# Custom "Hey AYAT" ONNX path or enrolled spectral template path.
 _CUSTOM_AYAT_MODEL = Path(__file__).resolve().parent.parent / "models" / "hey_ayat.onnx"
+_CUSTOM_AYAT_TMPL  = Path(__file__).resolve().parent.parent / "models" / "hey_ayat_template.npz"
 WAKE_MODEL = str(_CUSTOM_AYAT_MODEL) if _CUSTOM_AYAT_MODEL.exists() else "hey_jarvis"
+
+
+def _extract_wake_vec(pcm_int16):
+    import numpy as np
+    arr = np.asarray(pcm_int16, dtype=np.float32).flatten()
+    if arr.size < 1600:
+        return np.zeros(48, dtype=np.float32)
+    spec = np.abs(np.fft.rfft(arr))
+    bins = np.array_split(np.log1p(spec), 48)
+    vec = np.array([float(np.mean(b)) for b in bins], dtype=np.float32)
+    norm = float(np.linalg.norm(vec)) or 1.0
+    return vec / norm
+
+
+def enroll_hey_ayat_sample(pcm_int16, sample_rate: int = 16000) -> dict:
+    """Save a custom 'Hey AYAT' spectral template from recorded int16 PCM."""
+    import numpy as np
+    arr = np.asarray(pcm_int16, dtype=np.float32).flatten()
+    rms = float(np.sqrt(np.mean(arr * arr))) if arr.size else 0.0
+    if arr.size < sample_rate // 2 or rms < 40.0:
+        return {"ok": False, "error": f"Audio too quiet or short (RMS={rms:.1f}). Speak 'Hey AYAT' clearly."}
+    vec = _extract_wake_vec(arr)
+    _CUSTOM_AYAT_TMPL.parent.mkdir(parents=True, exist_ok=True)
+    np.savez(str(_CUSTOM_AYAT_TMPL), vec=vec, sample_rate=sample_rate)
+    return {"ok": True, "path": str(_CUSTOM_AYAT_TMPL), "rms": round(rms, 1)}
+
+
+def record_and_enroll_hey_ayat(seconds: float = 2.5) -> dict:
+    """Record from default mic and enroll custom 'Hey AYAT' wake template."""
+    import sounddevice as sd
+    rec = sd.rec(int(seconds * 16000), samplerate=16000, channels=1, dtype="int16")
+    sd.wait()
+    return enroll_hey_ayat_sample(rec[:, 0], 16000)
 # Score in [0,1]; above this counts as a detection. Tunable per environment.
 DEFAULT_THRESHOLD = 0.5
 # Mic frames arrive at 16 kHz int16; this is just the detector's input rate.
@@ -137,6 +170,20 @@ class WakeWordDetector:
         Safe to call again — a no-op if already running. Never raises."""
         if self._running:
             return True
+        # Custom enrolled "Hey AYAT" spectral template works even without openwakeword
+        self._tmpl_vec = None
+        if not _CUSTOM_AYAT_MODEL.exists() and _CUSTOM_AYAT_TMPL.exists():
+            try:
+                import numpy as np
+                self._tmpl_vec = np.load(str(_CUSTOM_AYAT_TMPL))["vec"]
+                self._ready = True
+                self._running = True
+                self._thread = threading.Thread(target=self._loop_template, daemon=True, name="WakeWordAyat")
+                self._thread.start()
+                self._logger("Wake word: listening for 'Hey AYAT' (custom enrolled template).")
+                return True
+            except Exception as e:
+                self._logger(f"Wake word: template load error ({e}); falling back.")
         try:
             from openwakeword.model import Model
             self._model = Model(wakeword_models=[WAKE_MODEL], inference_framework="onnx")
@@ -228,6 +275,39 @@ class WakeWordDetector:
                         self._logger(f"Wake word: on_detect error — {e}")
             except Exception as e:
                 self._logger(f"Wake word: inference error — {e}")
+
+    def _loop_template(self) -> None:
+        import numpy as np
+        buf = np.zeros(16000, dtype=np.int16)
+        cooldown = 0
+        while self._running:
+            try:
+                frame = self._queue.get()
+                if frame is None or not self._running:
+                    break
+                f = np.asarray(frame, dtype=np.int16).flatten()
+                if f.size == 0:
+                    continue
+                if f.size >= buf.size:
+                    buf = f[-buf.size:]
+                else:
+                    buf = np.concatenate([buf[f.size:], f])
+                if cooldown > 0:
+                    cooldown -= 1
+                    continue
+                rms = float(np.sqrt(np.mean(buf.astype(np.float32) ** 2)))
+                if rms < 120.0:
+                    continue
+                sim = float(np.dot(_extract_wake_vec(buf), self._tmpl_vec))
+                if sim >= 0.88:
+                    cooldown = 20
+                    self._drain()
+                    try:
+                        self._on_detect()
+                    except Exception as e:
+                        self._logger(f"Wake word: on_detect error — {e}")
+            except Exception as e:
+                self._logger(f"Wake word: template error — {e}")
 
     def _drain(self) -> None:
         try:
