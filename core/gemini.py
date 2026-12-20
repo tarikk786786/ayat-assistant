@@ -851,6 +851,20 @@ def call(contents, tier: str = FAST, config=None,
                       f"{_UNAVAILABLE_SECONDS // 60} minutes")
             else:
                 print(f"[Gemini] {model}: {type(e).__name__}: {msg[:140]}")
+    if tier != SEARCH and not vision and not _carries_recording(contents):
+        try:
+            from core.multi_brain import chat_with_fallback
+            messages, _ = _to_openai_messages(contents, config)
+            prompt_str = "\n".join(
+                f"{m['role']}: {m['content']}" for m in messages if isinstance(m.get("content"), str)
+            ).strip()
+            if prompt_str:
+                mb = chat_with_fallback(prompt_str, task_type="reasoning", timeout=max(10.0, timeout_ms / 1000.0))
+                if mb.get("ok") and (mb.get("text") or "").strip():
+                    print(f"[Gemini] Fallback answered via MultiBrain ({mb.get('provider')})")
+                    return _Reply(mb["text"])
+        except Exception as _mb_exc:
+            print(f"[Gemini] MultiBrain fallback skipped: {_mb_exc}")
     return None
 
 

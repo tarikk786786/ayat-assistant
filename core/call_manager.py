@@ -69,6 +69,7 @@ DEFAULT_CALL_POLICY: dict[str, Any] = {
     "allow_callback": True,
     "recording_consent": False,
     "transcript_retention": False,
+    "default_phone": "",
 }
 
 

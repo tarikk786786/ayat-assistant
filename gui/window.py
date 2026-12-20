@@ -107,7 +107,7 @@ class MainWindow(QMainWindow):
     _cam_stream_sig = pyqtSignal(bool)       # True=start live stream, False=stop
     _cam_frame_sig  = pyqtSignal(bytes)      # live camera frame → HUD area
     _apps_sig       = pyqtSignal(list)       # Deck: the open apps, looked up off the UI thread
-    _video_open_sig  = pyqtSignal(str, str, bool, str)  # video, title, muted, audio
+    _video_open_sig  = pyqtSignal(str, str, bool, str, str)  # video, title, muted, audio, fallback_url
     _image_open_sig  = pyqtSignal(str, str)   # still picture on the HUD: path, title
     _wake_btns_sig   = pyqtSignal()          # wake state resolved off-thread
     _video_close_sig = pyqtSignal()
@@ -546,13 +546,16 @@ class MainWindow(QMainWindow):
     # through the signals above, the same way every other panel is driven, so a
     # background thread never touches a widget.
     def _on_video_open(self, source: str, title: str, muted: bool,
-                       audio_source: str = "") -> None:
+                       audio_source: str = "", fallback_url: str = "") -> None:
         if not HAVE_VIDEO or not self._video_player:
             self._log.append_log("SYS: Video playback is not available in this Qt "
                            "install.")
             return
         # A video and the live camera cannot share the centre of the HUD.
         self._cam_stop.set()
+        self._video_fallback_url = fallback_url or (
+            source if source.startswith(("http://", "https://")) and "googlevideo.com" not in source else ""
+        )
 
         # A video's title is in its own language; left as written (see _show_content).
         self._video_title.setText(f"▶  {(title[:44] if title else 'VIDEO')}")
@@ -749,8 +752,20 @@ class MainWindow(QMainWindow):
             err = self._video_player.errorString()
         except Exception:
             pass
-        self._log.append_log(f"SYS: The video could not be played{(' — ' + err) if err else ''}.")
+        fb = getattr(self, "_video_fallback_url", "")
+        self._video_fallback_url = ""
         self._on_video_close()
+        if fb and fb.startswith(("http://", "https://")):
+            try:
+                import webbrowser
+                webbrowser.open(fb, new=2)
+                self._log.append_log(f"SYS: HUD player could not stream directly ({err or 'stream error'}) — opened in browser.")
+                if callable(getattr(self, "on_text_command", None)):
+                    pass
+                return
+            except Exception:
+                pass
+        self._log.append_log(f"SYS: The video could not be played{(' — ' + err) if err else ''}.")
 
     def stop_video(self) -> None:
         self._video_close_sig.emit()

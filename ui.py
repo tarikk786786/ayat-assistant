@@ -307,7 +307,7 @@ class JarvisUI:
         self._win._camera_sig.emit(img_bytes)
 
     def show_video(self, source: str, title: str = "", muted: bool = True,
-                   audio_source: str = "") -> None:
+                   audio_source: str = "", fallback_url: str = "") -> None:
         """Thread-safe: play a video where the avatar normally is.
 
         `source` is a local path or a direct media URL. `audio_source` is for
@@ -321,7 +321,8 @@ class JarvisUI:
         asking, and closes it the same two ways.
         """
         self._win._video_open_sig.emit(str(source or ""), str(title or ""),
-                                       bool(muted), str(audio_source or ""))
+                                       bool(muted), str(audio_source or ""),
+                                       str(fallback_url or ""))
 
     def show_image(self, path: str, title: str = "") -> None:
         """Thread-safe: put a still picture where the avatar normally is.

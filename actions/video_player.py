@@ -225,30 +225,16 @@ def _show_local(player, path: Path) -> str:
     return f"status=playing file={path.name} where=display sound=muted"
 
 
-def _resolve_youtube(url_or_query: str) -> tuple[str, str, str, str]:
-    """(video_url, audio_url, title, error). Needs yt-dlp; says so when absent.
-
-    TWO urls, because YouTube no longer offers one.
-    The first version of this asked for a format carrying both picture and
-    sound and got "Requested format is not available". That was not a bad
-    selector, it was a wrong assumption: checked against three videos —
-    including the oldest upload on the site — every one offered ZERO combined
-    formats. Picture and sound are separate streams now, and both are returned
-    so the player can run them together.
-
-    `audio_url` comes back empty when only a combined or video-only stream
-    exists, which is the normal case for everything that is not YouTube.
-    """
+def _resolve_youtube_with_page(url_or_query: str) -> tuple[str, str, str, str, str]:
+    """(video_url, audio_url, title, error, webpage_url). Needs yt-dlp; says so when absent."""
     try:
         import yt_dlp
     except Exception:
         return "", "", "", ("yt-dlp is not installed, so a YouTube video "
                             "cannot be played inside the HUD. "
-                            "Run: pip install yt-dlp")
+                            "Run: pip install yt-dlp"), ""
 
     query = url_or_query if _YT.search(url_or_query) else f"ytsearch1:{url_or_query}"
-    # No "format" here on purpose: ask for everything and choose below, so a
-    # video that lacks whatever was requested cannot fail outright.
     opts = {"quiet": True, "no_warnings": True, "skip_download": True,
             "noplaylist": True}
     try:
@@ -257,9 +243,13 @@ def _resolve_youtube(url_or_query: str) -> tuple[str, str, str, str]:
         if info and info.get("entries"):
             info = info["entries"][0]
         if not info:
-            return "", "", "", "nothing was found for that."
+            return "", "", "", "nothing was found for that.", ""
     except Exception as e:
-        return "", "", "", f"the video could not be resolved: {e}"
+        return "", "", "", f"the video could not be resolved: {e}", ""
+
+    webpage_url = str(info.get("webpage_url") or "")
+    if not webpage_url and _YT.search(url_or_query):
+        webpage_url = url_or_query
 
     formats = [f for f in (info.get("formats") or [])
                if str(f.get("protocol") or "").startswith("http") and f.get("url")]
@@ -268,35 +258,16 @@ def _resolve_youtube(url_or_query: str) -> tuple[str, str, str, str]:
         return f.get(key) not in (None, "none")
 
     def best(candidates):
-        """Highest quality — but the ORIGINAL language before quality.
-
-        YouTube auto-dubs a lot of videos now, and it offers every dub as its
-        own audio stream at the SAME bitrate as the original: measured on one
-        video, English original at 129.483 and Arabic, Bangla, German, Spanish,
-        French, Hindi and Indonesian all at 129.482. Choosing on bitrate alone
-        therefore came down to a thousandth of a kilobit, and a video would play
-        in Arabic one time and English the next for no reason the user could
-        see.
-
-        YouTube marks the original track with language_preference 10 and every
-        dub with -1, so that decides it first and bitrate only breaks ties
-        within the same track. Video formats carry no language, so this is the
-        same ordering for them with the first term always equal.
-        """
         if not candidates:
             return None
         return max(candidates,
                    key=lambda f: (f.get("language_preference") or 0,
                                   f.get("tbr") or 0))
 
-    # Combined first — if a video still has one, one player is simpler and
-    # cannot drift. Then picture and sound separately.
     combined = best([f for f in formats if has(f, "vcodec") and has(f, "acodec")])
     if combined:
-        return combined["url"], "", info.get("title") or "", ""
+        return combined["url"], "", info.get("title") or "", "", webpage_url
 
-    # 720p is the ceiling on purpose: the HUD panel is nowhere near 4K, and a
-    # smaller stream starts sooner and drifts less.
     video = best([f for f in formats
                   if has(f, "vcodec") and not has(f, "acodec")
                   and f.get("ext") == "mp4" and (f.get("height") or 0) <= 720])
@@ -311,11 +282,16 @@ def _resolve_youtube(url_or_query: str) -> tuple[str, str, str, str]:
                       if has(f, "acodec") and not has(f, "vcodec")])
 
     if not video:
-        return "", "", "", "no playable stream was offered for that video."
+        return "", "", "", "no playable stream was offered for that video.", webpage_url
     if audio and audio.get("language"):
         print(f"[Video] audio track: {audio.get('language')} "
               f"({audio.get('format_note') or audio.get('format_id')})")
-    return video["url"], (audio or {}).get("url", ""), info.get("title") or "", ""
+    return video["url"], (audio or {}).get("url", ""), info.get("title") or "", "", webpage_url
+
+
+def _resolve_youtube(url_or_query: str) -> tuple[str, str, str, str]:
+    v, a, t, e, _page = _resolve_youtube_with_page(url_or_query)
+    return v, a, t, e
 
 
 def video_player(parameters: dict = None, response=None, player=None,
@@ -469,11 +445,12 @@ def video_player(parameters: dict = None, response=None, player=None,
 
 
 def _play_youtube(player, source: str, token: int) -> None:
-    """The part that takes seconds. Speaks only if something goes wrong —
-    silence means the video is on screen, which the user can see for
-    themselves."""
+    """The part that takes seconds. Falls back cleanly to browser URL on Qt playback errors."""
+    webpage_url = source if _YT.search(source) else ""
     try:
-        url, audio_url, title, err = _resolve_youtube(source)
+        url, audio_url, title, err, resolved_page = _resolve_youtube_with_page(source)
+        if resolved_page:
+            webpage_url = resolved_page
     except Exception as e:                                  # noqa: BLE001
         url = audio_url = title = ""
         err = str(e)
@@ -484,19 +461,17 @@ def _play_youtube(player, source: str, token: int) -> None:
     if url:
         try:
             player.show_video(url, title or source, muted=True,
-                              audio_source=audio_url)
+                              audio_source=audio_url, fallback_url=webpage_url)
             return
+        except TypeError:
+            try:
+                player.show_video(url, title or source, muted=True, audio_source=audio_url)
+                return
+            except Exception as e:
+                err = str(e)
         except Exception as e:                              # noqa: BLE001
             err = str(e)
 
-    # Resolution failed, and the reason is reported rather than swallowed.
-    #
-    # This used to open a browser on its own, and in use that was the worst
-    # thing it did: a request to watch something ON THE DISPLAY turned into a
-    # browser window appearing unasked, very often for a search page built
-    # out of the name of a file that was on the user's own disk. Whether to go
-    # to the browser instead is the user's decision, so it is offered, not
-    # taken — `browser_control` is one sentence away if they want it.
     _say(player, "Tell the user, in one short sentence in their own language, "
                  f"that '{source}' could not be played on the display ({err}). "
                  "Offer to open it in the browser instead; do NOT open it "

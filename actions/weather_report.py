@@ -96,7 +96,14 @@ def facts_for(city: str, when: str = "") -> str:
 
 def weather_action(parameters: dict, player=None, session_memory=None) -> str:
     from core import outcome
-    city = str((parameters or {}).get("city") or "").strip() or _remembered_city()
+    p = parameters or {}
+    city = str(p.get("city") or p.get("location") or p.get("place") or p.get("q") or "").strip() or _remembered_city()
+    if not city:
+        try:
+            from core.nearby_alerts import get_alerts_config
+            city = str(get_alerts_config().get("city") or "").strip()
+        except Exception:
+            city = ""
     when = str((parameters or {}).get("time") or "").strip()
     if not city:
         return outcome.ask("weather_report", "which city the user wants the weather for")

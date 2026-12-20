@@ -110,7 +110,10 @@ class AyatControlCenter(QWidget):
                 txt = res if isinstance(res, str) else json.dumps(res, indent=2, default=str)
             except Exception as exc:
                 txt = f"Error: {type(exc).__name__}: {exc}"
-            self._async_sig.emit(out, txt)
+            try:
+                self._async_sig.emit(out, txt)
+            except RuntimeError:
+                pass
 
         threading.Thread(target=_work, daemon=True, name="AyatHubWorker").start()
 
@@ -448,19 +451,66 @@ class AyatControlCenter(QWidget):
         l.addWidget(o11, 1); self._tab_loaders[10] = _a_ref; self._stack.addWidget(p)
 
         # 12. Calling & Mobile Access
-        p, l = self._page("Calling & Mobile Access (Full-Duplex CallManager)")
+        p, l = self._page("Calling & Mobile Access (In-App Web Audio + Windows Phone Link tel:)")
+        from core.call_manager import CALL_MANAGER, clear_history, get_call_policy, list_history, save_call_policy
+        phone_in = self._inp("Phone number (e.g. +91XXXXXXXXXX for PC Phone Link tel:)...")
+        phone_in.setText(str(get_call_policy().get("default_phone") or ""))
         o12 = self._out()
         def _c_ref(extra=None):
-            from core.call_manager import CALL_MANAGER, get_call_policy, list_history
+            from core.call_manager import get_call_policy as _gcp
             from core.telecom_adapters import get_telecom_adapters
-            payload = {"call": CALL_MANAGER.snapshot(), "policy": get_call_policy(), "history_count": len(list_history()), "adapters": [a["label"] + (" [ON]" if a["enabled"] else " [OFF]") for a in get_telecom_adapters()]}
+            payload = {"call": CALL_MANAGER.snapshot(), "policy": _gcp(), "history_count": len(list_history()), "adapters": [a["label"] + (" [ON]" if a["enabled"] else " [OFF]") for a in get_telecom_adapters()]}
             if extra is not None:
                 payload["action_result"] = extra
             o12.setPlainText(json.dumps(payload, indent=2))
         def _c_act(fn): _c_ref(fn())
-        from core.call_manager import CALL_MANAGER, clear_history, list_history
+        def _start_inapp_call():
+            win = self.window()
+            cb = getattr(win, "on_remote_clicked", None) if win is not None else None
+            def _work():
+                import socket
+                from dashboard.server import PORT, SECURE_PORT, DashboardServer
+                res = CALL_MANAGER.start_call("outgoing", "Desktop initiated")
+                p_num = SECURE_PORT if DashboardServer._ssl_enabled() else PORT
+                proto = "https" if DashboardServer._ssl_enabled() else "http"
+                up = False
+                try:
+                    with socket.create_connection(("127.0.0.1", p_num), timeout=0.25):
+                        up = True
+                except OSError:
+                    up = False
+                pin_note = ""
+                if not up and callable(cb):
+                    r = cb()
+                    if isinstance(r, tuple) and len(r) >= 2:
+                        pin_note = f" Pairing PIN: {r[1]}."
+                try:
+                    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                    s.connect(("8.8.8.8", 80))
+                    lan_ip = s.getsockname()[0]
+                    s.close()
+                except Exception:
+                    lan_ip = "localhost"
+                res["lan_call_url"] = f"{proto}://{lan_ip}:{p_num}"
+                res["note"] = f"Open {res['lan_call_url']} on your phone/browser to answer.{pin_note}"
+                return res
+            self._run_async(o12, _work, "Initiating AYAT In-App Call & checking mobile server...")
+        def _dial_tel():
+            import re as _re
+            raw = phone_in.text().strip()
+            clean = _re.sub(r"[^\d+]", "", raw)
+            if len(clean) < 7:
+                o12.setPlainText("Enter a valid phone number (with country code, e.g. +91XXXXXXXXXX).")
+                return
+            save_call_policy({"default_phone": clean})
+            try:
+                webbrowser.open(f"tel:{clean}")
+                _c_ref(f"Launched Windows tel:{clean} dialer (via Windows Phone Link / default carrier handler). For two-way AI voice directly in AYAT, use OPEN WEB CALL UI.")
+            except Exception as exc:
+                _c_ref(f"Failed to launch tel:{clean}: {exc}")
+        l.addLayout(self._row(phone_in, self._btn("DIAL TEL / PHONE LINK", _dial_tel)))
         l.addLayout(self._row(
-            self._btn("CALL PHONE", lambda: _c_act(lambda: CALL_MANAGER.start_call("outgoing", "Desktop initiated"))),
+            self._btn("CALL (IN-APP)", _start_inapp_call),
             self._btn("ACCEPT", lambda: _c_act(CALL_MANAGER.accept_call)),
             self._btn("MUTE", lambda: _c_act(CALL_MANAGER.mute)),
             self._btn("UNMUTE", lambda: _c_act(CALL_MANAGER.unmute)),
@@ -548,7 +598,10 @@ class AyatControlCenter(QWidget):
                     txt = res.get("digest") or json.dumps(res, indent=2)
                 except Exception as exc:
                     txt = f"Failed to load nearby news & alerts for {c}: {exc}"
-                self._nearby_sig.emit(c, txt, bool(push_hud))
+                try:
+                    self._nearby_sig.emit(c, txt, bool(push_hud))
+                except RuntimeError:
+                    pass
             threading.Thread(target=_work, daemon=True, name="AyatNearbyWorker").start()
         l.addLayout(self._row(s_w, s_n, s_y, s_i))
         l.addLayout(self._row(city_in, self._btn("FETCH NEARBY", lambda: _nb_go(False)), self._btn("SHOW IN HUD NEWS", lambda: _nb_go(True))))
