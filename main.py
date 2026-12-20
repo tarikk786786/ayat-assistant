@@ -2919,7 +2919,11 @@ class JarvisLive:
                     if first_connect:
                         try:
                             from core.upgrader import start_background_upgrade_check
+                            from core.api_hub import start_api_hub_scheduler
+                            from core.continuous_discovery import start_daily_discovery
                             start_background_upgrade_check(self.ui.write_log)
+                            start_api_hub_scheduler(self.ui.write_log)
+                            start_daily_discovery(self.ui.write_log)
                         except Exception:
                             pass
 

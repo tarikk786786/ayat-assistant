@@ -55,6 +55,9 @@ backups/
 exports/
 config/audit_log*.jsonl
 config/owner_voiceprint.json
+config/brain_stats.json
+config/discovery_center.json
+config/api_hub_state.json
 memory/call_history.json
 memory/memory.json
 memory/content_calendar.json
