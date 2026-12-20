@@ -141,13 +141,17 @@ class AyatControlCenter(QWidget):
         cfg = get_personality_config()
         mood = QComboBox(); mood.addItems(list(PERSONALITY_MODES)); mood.setCurrentText(cfg.get("mode", "affectionate"))
         lang = QComboBox(); lang.addItems(list(LANGUAGE_STYLES)); lang.setCurrentText(cfg.get("language_style", "hinglish_indian"))
+        rlen = QComboBox(); rlen.addItems(["concise", "balanced", "detailed"]); rlen.setCurrentText(cfg.get("response_length", "balanced"))
+        rdep = QComboBox(); rdep.addItems(["fast", "smart"]); rdep.setCurrentText(cfg.get("reasoning_depth", "smart"))
         isl = QCheckBox("Islamic Greetings & Duas"); isl.setChecked(bool(cfg.get("islamic_greetings", True)))
         pro = QCheckBox("Proactive Check-ins & Daily Briefing"); pro.setChecked(bool(cfg.get("proactive_checkins", True)))
-        o1 = self._out(140); o1.setPlainText(json.dumps(cfg, indent=2))
+        o1 = self._out(120); o1.setPlainText(json.dumps(cfg, indent=2))
         l.addLayout(self._row(QLabel("Mood:"), mood, QLabel("Language:"), lang))
+        l.addLayout(self._row(QLabel("Length:"), rlen, QLabel("Reasoning:"), rdep))
         l.addLayout(self._row(isl, pro))
         l.addWidget(self._btn("SAVE COMPANION SETTINGS", lambda: o1.setPlainText(json.dumps(update_personality_config(
             mode=mood.currentText(), language_style=lang.currentText(),
+            response_length=rlen.currentText(), reasoning_depth=rdep.currentText(),
             islamic_greetings=isl.isChecked(), proactive_checkins=pro.isChecked()), indent=2))))
         l.addWidget(o1, 1)
         self._stack.addWidget(p)
@@ -255,7 +259,16 @@ class AyatControlCenter(QWidget):
             if mem_k.text().strip():
                 update_memory({"preferences": {mem_k.text().strip(): {"value": mem_v.text().strip()}}})
                 _m_ref()
-        l.addLayout(self._row(mem_k, mem_v, self._btn("SAVE FACT", _m_add), self._btn("REFRESH", _m_ref)))
+        def _m_forget():
+            from memory.memory_manager import load_memory, save_memory
+            k = mem_k.text().strip()
+            if k:
+                mem = load_memory()
+                for cat in list(mem.keys()):
+                    if isinstance(mem[cat], dict):
+                        mem[cat].pop(k, None)
+                save_memory(mem); _m_ref()
+        l.addLayout(self._row(mem_k, mem_v, self._btn("SAVE FACT", _m_add), self._btn("FORGET KEY", _m_forget), self._btn("REFRESH", _m_ref)))
         l.addWidget(o6, 1); _m_ref(); self._stack.addWidget(p)
 
         # 7. Calendar, Goals & Reminders
@@ -379,6 +392,7 @@ class AyatControlCenter(QWidget):
             self._btn("CALL HISTORY", lambda: o12.setPlainText(json.dumps(list_history(), indent=2))),
             self._btn("CLEAR HISTORY", lambda: (clear_history(), _c_ref("cleared"))),
             self._btn("OPEN WEB CALL UI", _open_web_call),
+            self._btn("ICE / WEBRTC", lambda: o12.setPlainText(json.dumps(__import__("core.telecom_adapters", fromlist=["x"]).get_ice_config(), indent=2))),
             self._btn("REFRESH", lambda: _c_ref()),
         ))
         l.addWidget(o12, 1); _c_ref(); self._stack.addWidget(p)
@@ -439,7 +453,7 @@ class AyatControlCenter(QWidget):
             from core.api_hub import sync_worldwide_apis
             o14.setPlainText(json.dumps(sync_worldwide_apis(force=True), indent=2))
         l.addLayout(self._row(m_name, m_ep))
-        l.addLayout(self._row(self._btn("REGISTER MCP", _m_add2), self._btn("HEALTH CHECK", _m_hc), self._btn("REMOVE MCP", _m_del), self._btn("SYNC WORLD APIS", _api_sync), self._btn("SEARCH", _m_ref2)))
+        l.addLayout(self._row(self._btn("REGISTER MCP", _m_add2), self._btn("HEALTH CHECK", _m_hc), self._btn("REMOVE MCP", _m_del), self._btn("SYNC WORLD APIS", _api_sync), self._btn("MY GITHUB", lambda: o14.setPlainText(json.dumps(__import__("core.dev_integrations", fromlist=["x"]).github_user_repos(), indent=2))), self._btn("MY VERCEL", lambda: o14.setPlainText(json.dumps(__import__("core.dev_integrations", fromlist=["x"]).vercel_list_projects(), indent=2))), self._btn("SEARCH", _m_ref2)))
         l.addWidget(o14, 1); _m_ref2(); self._stack.addWidget(p)
 
         # 15. AI Brain & Upgrade Center (Continuous Discovery + OODA)
