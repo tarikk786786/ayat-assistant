@@ -155,21 +155,26 @@ def fetch_nearby_news_and_alerts(
 
     headlines: list[dict[str, str]] = []
     if "news" in active:
-        # 1. Local & Breaking News via Google News RSS
-        q_enc = urllib.parse.quote_plus(f"{target} breaking OR alert OR traffic OR news")
-        rss_url = f"https://news.google.com/rss/search?q={q_enc}&hl=en-IN&gl=IN&ceid=IN:en"
-        news_res = fetch_rss_feed(rss_url, limit=limit + 4)
-        raw_headlines = news_res.get("entries") or []
-
+        # 1. Local-first RSS: alias Balasore/Baleshwar, then Odisha if sparse
+        alias = "Balasore OR Baleshwar" if target.lower() in {"balasore", "baleshwar"} else target
+        queries = [f"{alias} breaking OR alert OR traffic OR weather OR news"]
+        if target.lower() in {"balasore", "baleshwar"}:
+            queries.append("Odisha breaking OR alert OR Balasore news")
         seen_titles: set[str] = set()
-        for h in raw_headlines:
-            t = (h.get("title") or "").strip()
-            key = re.sub(r"[^\w]", "", t.lower())[:48]
-            if not t or key in seen_titles or _CLICKBAIT_RE.search(t):
-                continue
-            seen_titles.add(key)
-            h["urgent"] = bool(_URGENT_RE.search(t))
-            headlines.append(h)
+        for q_str in queries:
+            if len(headlines) >= limit:
+                break
+            q_enc = urllib.parse.quote_plus(q_str)
+            rss_url = f"https://news.google.com/rss/search?q={q_enc}&hl=en-IN&gl=IN&ceid=IN:en"
+            news_res = fetch_rss_feed(rss_url, limit=limit + 4)
+            for h in (news_res.get("entries") or []):
+                t = (h.get("title") or "").strip()
+                key = re.sub(r"[^\w]", "", t.lower())[:48]
+                if not t or key in seen_titles or _CLICKBAIT_RE.search(t):
+                    continue
+                seen_titles.add(key)
+                h["urgent"] = bool(_URGENT_RE.search(t))
+                headlines.append(h)
         headlines.sort(key=lambda x: (not x.get("urgent", False)))
         headlines = headlines[:limit]
 

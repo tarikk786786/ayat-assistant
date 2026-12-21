@@ -2423,7 +2423,13 @@ class JarvisLive:
         # the briefing as it always was.
         options   = options or {}
         want_news = options.get("news", True) is not False
-        topic     = str(options.get("news_topic") or "").strip() or "top world news today"
+        _home_city = "Balasore"
+        try:
+            from core.nearby_alerts import get_alerts_config
+            _home_city = str(get_alerts_config().get("city") or "Balasore").strip()
+        except Exception:
+            pass
+        topic     = str(options.get("news_topic") or "").strip() or f"{_home_city} Baleshwar Odisha local news and alerts today"
         extra     = str(options.get("extra") or "").strip()
 
         # Start fetching news immediately — runs in parallel while phase 1 plays

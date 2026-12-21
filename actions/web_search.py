@@ -128,12 +128,15 @@ def _get_ddgs():
         return DDGS
 
 
-def _ddg_search(query: str, max_results: int = 6) -> list[dict]:
+def _ddg_search(query: str, max_results: int = 6, region: str = "in-en") -> list[dict]:
     DDGS = _get_ddgs()
     results = []
     try:
         with DDGS() as ddgs:
-            for r in ddgs.text(query, max_results=max_results):
+            kw = {"max_results": max_results}
+            if region:
+                kw["region"] = region
+            for r in ddgs.text(query, **kw):
                 results.append({
                     "title":   r.get("title",  ""),
                     "snippet": r.get("body",   ""),
@@ -144,13 +147,16 @@ def _ddg_search(query: str, max_results: int = 6) -> list[dict]:
     return results
 
 
-def _ddg_news(query: str, max_results: int = 8) -> list[dict]:
+def _ddg_news(query: str, max_results: int = 8, region: str = "in-en") -> list[dict]:
     """DDG news search — returns actual articles, not website homepages."""
     DDGS = _get_ddgs()
     results = []
     try:
         with DDGS() as ddgs:
-            for r in ddgs.news(query, max_results=max_results):
+            kw = {"max_results": max_results}
+            if region:
+                kw["region"] = region
+            for r in ddgs.news(query, **kw):
                 results.append({
                     "title":   r.get("title",  ""),
                     "snippet": r.get("body",   ""),
@@ -159,10 +165,8 @@ def _ddg_news(query: str, max_results: int = 8) -> list[dict]:
                 })
     except Exception as e:
         print(f"[WebSearch] ⚠️ DDG news() failed ({e}) — falling back to text search")
-    # Also covers the legacy-package case, where news() returns an empty list
-    # instead of raising.
     if not results:
-        results = _ddg_search(query, max_results=max_results)
+        results = _ddg_search(query, max_results=max_results, region=region)
     return results
 
 
@@ -187,15 +191,15 @@ def _ddg_images(query: str, max_results: int = 12) -> list[dict]:
 # too: [{title, snippet, url, source}]. From DuckDuckGo; `region` / `language`
 # are accepted and not needed by it.
 
-def search_results(query: str, max_results: int = 6, region: str = "") -> list[dict]:
-    """[{title, snippet, url, source}] for a web search."""
-    return _ddg_search(query, max_results=max_results)
+def search_results(query: str, max_results: int = 6, region: str = "in-en") -> list[dict]:
+    """[{title, snippet, url, source}] for a region-aware web search."""
+    return _ddg_search(query, max_results=max_results, region=region or "in-en")
 
 
-def news_results(query: str, max_results: int = 8, region: str = "", language: str = "") -> list[dict]:
-    """[{title, snippet, url, source}] of news articles (a web search when
-    there is no news for it)."""
-    return _ddg_news(query, max_results=max_results)
+def news_results(query: str, max_results: int = 8, region: str = "in-en", language: str = "") -> list[dict]:
+    """[{title, snippet, url, source}] of region- and language-aware news articles."""
+    q = f"{query} {language}".strip() if language and language.lower() not in query.lower() else query
+    return _ddg_news(q, max_results=max_results, region=region or "in-en")
 
 
 def image_results(query: str, max_results: int = 12) -> list[dict]:
