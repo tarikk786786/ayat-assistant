@@ -836,6 +836,12 @@ class DashboardServer:
         from core.call_manager import CALL_MANAGER
         if not pcm_bytes or not CALL_MANAGER.can_send_outbound_audio():
             return
+        try:
+            from core.asterisk_bridge import AUDIOSOCKET_SERVER
+            if AUDIOSOCKET_SERVER.has_active_call:
+                AUDIOSOCKET_SERVER.push_outbound_24k(pcm_bytes)
+        except Exception:
+            pass
         if not self._call_clients:
             return
         loop = self._srv_loop
@@ -1295,6 +1301,27 @@ class DashboardServer:
             from core.telecom_adapters import get_ice_config
             return JSONResponse(get_ice_config())
 
+        @app.get("/api/call/asterisk/status")
+        async def call_asterisk_status_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            from core.asterisk_bridge import ARI_CLIENT
+            return JSONResponse(ARI_CLIENT.get_status())
+
+        @app.post("/api/call/asterisk/setup")
+        async def call_asterisk_setup_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            from core.asterisk_bridge import setup_asterisk_config
+            return JSONResponse(setup_asterisk_config(enable=True))
+
+        @app.post("/api/call/ntfy/test")
+        async def call_ntfy_test_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            from core.ntfy_notifier import send_ntfy
+            return JSONResponse(send_ntfy("AYAT Test Alert", "Assalamu Alaikum Tarik! ntfy fallback is active.", priority="high"))
+
         # ── File sharing ──────────────────────────────────────────────────────
 
         def _safe_filename(raw: str) -> str:
@@ -1475,6 +1502,22 @@ class DashboardServer:
                 except Exception:
                     pass
             CALL_MANAGER.on_state_change(_on_call_state)
+        except Exception:
+            pass
+        try:
+            from core.asterisk_bridge import AUDIOSOCKET_SERVER
+            def _on_sip_audio(pcm16k: bytes) -> None:
+                def _enq():
+                    try:
+                        self._phone_audio_queue.put_nowait({"data": pcm16k, "mime_type": "audio/pcm"})
+                    except asyncio.QueueFull:
+                        pass
+                try:
+                    _loop.call_soon_threadsafe(_enq)
+                except Exception:
+                    pass
+            AUDIOSOCKET_SERVER.set_inbound_callback(_on_sip_audio)
+            AUDIOSOCKET_SERVER.start()
         except Exception:
             pass
 

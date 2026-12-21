@@ -600,6 +600,24 @@ class AyatControlCenter(QWidget):
                 self._btn("ICE / WEBRTC", lambda: o12.setPlainText(json.dumps(__import__("core.telecom_adapters", fromlist=["x"]).get_ice_config(), indent=2))),
                 self._btn("REFRESH", lambda: _c_ref()),
             ))
+            def _setup_asterisk():
+                def _work():
+                    from core.asterisk_bridge import setup_asterisk_config, ARI_CLIENT
+                    res = setup_asterisk_config(enable=True)
+                    res["status"] = ARI_CLIENT.get_status()
+                    res["wsl_install_cmd"] = "wsl -d Ubuntu -- bash /mnt/c/Users/tarik/.gemini/antigravity/scratch/ayat-assistant/config/asterisk/install_asterisk_wsl.sh"
+                    return res
+                self._run_async(o12, _work, "Generating Asterisk PBX + Linphone SIP configs...")
+            def _test_ntfy():
+                def _work():
+                    from core.ntfy_notifier import send_ntfy
+                    return send_ntfy("AYAT Test Alert", "Assalamu Alaikum Tarik! ntfy fallback is active.", priority="high")
+                self._run_async(o12, _work, "Sending ntfy push notification test...")
+            l.addLayout(self._row(
+                self._btn("SETUP ASTERISK + LINPHONE", _setup_asterisk),
+                self._btn("ASTERISK STATUS", lambda: self._run_async(o12, lambda: __import__("core.asterisk_bridge", fromlist=["x"]).ARI_CLIENT.get_status(), "Checking Asterisk ARI & Linphone 1002...")),
+                self._btn("TEST NTFY FALLBACK", _test_ntfy),
+            ))
             l.addWidget(o12, 1); self._tab_loaders[11] = _c_ref
 
             return p

@@ -79,11 +79,11 @@ def get_telecom_adapters() -> list[dict[str, Any]]:
         },
         {
             "id": "asterisk",
-            "label": "Asterisk AMI / ARI Adapter",
+            "label": "Asterisk PBX + AudioSocket + Linphone (Android/iOS)",
             "enabled": bool(cfg.get("asterisk_enabled", False)),
-            "cost": "Free (self-hosted Asterisk PBX)",
+            "cost": "Free (self-hosted Asterisk + Linphone + ntfy fallback)",
             "eligible": bool(cfg.get("asterisk_ari_url") and cfg.get("asterisk_user")),
-            "requirements": "Self-hosted Asterisk server with ARI REST/WebSocket enabled",
+            "requirements": "Self-hosted Asterisk PBX (ARI 8088 + PJSIP 5060/5061 + AudioSocket 9092)",
         },
         {
             "id": "freeswitch",

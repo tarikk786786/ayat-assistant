@@ -59,6 +59,7 @@ DEFAULT_CALL_POLICY: dict[str, Any] = {
         "calendar": True,
         "completed_tasks": False,
         "verified_alerts": True,
+        "emergencies": True,
         "checkins": False,
         "daily_briefing": True,
     },
@@ -399,9 +400,10 @@ def normalize_indian_phone(raw: str) -> str:
 
 
 def notify_by_call(event_type: str = "verified_alerts", reason: str = "AYAT notification", force: bool = False) -> dict[str, Any]:
-    """Initiate an authorized in-app outbound call to notify Tarik on connected devices."""
+    """Initiate an authorized outbound call (Asterisk/Linphone + In-App WS) with ntfy fallback."""
     policy = get_call_policy()
-    if not force:
+    is_emergency = event_type == "emergencies"
+    if not force and not is_emergency:
         if not policy.get("allow_ayat_outbound", True):
             return {"ok": False, "error": "Outbound AYAT notification calls disabled in call policy."}
         triggers = policy.get("triggers") or {}
@@ -411,4 +413,33 @@ def notify_by_call(event_type: str = "verified_alerts", reason: str = "AYAT noti
     phone = normalize_indian_phone(str(policy.get("default_phone") or ""))
     if phone:
         res["configured_phone"] = phone
+
+    # Attempt Asterisk ARI outbound ring to Linphone (1002) if enabled
+    ari_attempted = False
+    ari_ok = False
+    try:
+        from memory.config_manager import load_api_keys
+        if load_api_keys().get("asterisk_enabled"):
+            ari_attempted = True
+            from core.asterisk_bridge import ARI_CLIENT
+            ari_res = ARI_CLIENT.originate_to_mobile(
+                reason=reason, call_id=str(res.get("call_id") or "")
+            )
+            res["asterisk_ari"] = ari_res
+            ari_ok = bool(ari_res.get("ok"))
+    except Exception as exc:
+        res["asterisk_ari"] = {"ok": False, "error": str(exc)}
+
+    # Automatic ntfy push fallback when Asterisk is offline/failed or emergency
+    if (ari_attempted and not ari_ok) or is_emergency or not res.get("ok"):
+        try:
+            from core.ntfy_notifier import is_ntfy_configured, send_ntfy
+            if is_ntfy_configured():
+                res["ntfy_fallback"] = send_ntfy(
+                    title=f"AYAT · {event_type.replace('_', ' ').title()}",
+                    message=reason,
+                    priority="urgent" if is_emergency else "high",
+                )
+        except Exception as exc:
+            res["ntfy_fallback"] = {"ok": False, "error": str(exc)}
     return res
