@@ -21,6 +21,8 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 ALERTS_CFG_FILE = BASE_DIR / "config" / "nearby_alerts.json"
 _alerts_lock = threading.RLock()
 DEFAULT_SOURCES = ("weather", "news", "youtube", "instagram", "facebook", "rsshub")
+_recent_weather: dict[str, Any] | None = None
+_weather_lock = threading.Lock()
 
 
 def get_alerts_config() -> dict[str, Any]:
@@ -95,7 +97,20 @@ def geocode_city(city: str) -> dict[str, Any]:
     }
 
 
+def get_recent_city_weather(max_age_sec: int = 3600) -> dict[str, Any] | None:
+    """Read existing weather only, with permission, city match and freshness. No network."""
+    if not is_permitted("location_monitoring_enabled"):
+        return None
+    city = str(get_alerts_config().get("city") or "").strip().casefold()
+    with _weather_lock:
+        rec = dict(_recent_weather or {})
+    if rec.get("city", "").casefold() != city or not 0 <= time.monotonic() - rec.get("_observed", -1) <= max_age_sec:
+        return None
+    return rec
+
+
 def fetch_city_weather(city: str | None = None) -> dict[str, Any]:
+    global _recent_weather
     cfg = get_alerts_config()
     target = (city or cfg.get("city") or "Kolkata").strip()
     try:
@@ -112,7 +127,7 @@ def fetch_city_weather(city: str | None = None) -> dict[str, Any]:
             w = json.loads(resp.read().decode("utf-8"))
         cur = w.get("current") or {}
         daily = w.get("daily") or {}
-        return {
+        result = {
             "ok": True,
             "city": target,
             "location": geo["name"],
@@ -125,6 +140,10 @@ def fetch_city_weather(city: str | None = None) -> dict[str, Any]:
             "rain_prob_pct": (daily.get("precipitation_probability_max") or [None])[0],
             "source": "Open-Meteo + OpenStreetMap",
         }
+        if is_permitted("location_monitoring_enabled"):
+            with _weather_lock:
+                _recent_weather = {**result, "_observed": time.monotonic()}
+        return result
     except Exception as e:
         return {"ok": False, "error": str(e)}
 

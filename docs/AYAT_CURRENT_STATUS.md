@@ -17,3 +17,13 @@ Verification in a Linux source-audit workspace (not an installed Windows build):
 - System Doctor now returns diagnostics without crashing on missing optional dependency parents; quick gate remains non-passing (low disk warning and missing ruff).
 - Full pytest and ruff unavailable in this environment. Real Windows UI layout, voice recognition/playback, authenticated connectors, LiveKit media, process resource performance, and packaging remain unverified. No claim of free/unlimited PSTN or verified mobile calling.
 - Resource policy currently controls HUD animation and the awareness interval; it does not automatically grant/revoke camera permission or globally enforce every worker budget.
+
+## Life Intelligence (2026-12-21, proposed branch)
+
+- Existing idle routine and Live voice reused; contextual decisions prioritize reported needs, meal windows, bedtime, a later help request, support, and going-out/weather suggestions. Silence is preferred when no relevant event exists. User-configured quiet hours, emergency stop, busy/rest/space and current readiness are respected.
+- Home & Companion exposes enabled flags, local meal/bedtime/quiet settings, cooldown, explicit observation tools and status. Temporary context is persisted locally; no raw voice or camera analysis is introduced. SQLite reservations prevent repeat offers across restarts; status "submitted to live session" does not prove spoken/heard.
+- Official Swiggy endpoints can be staged as disabled/unapproved. OAuth/provider access and transaction-specific confirmation remain pending; manual checkout only. No purchase or external command is initiated by the proactive path.
+- New unittest suite: 16 passed, including a 192-subcase guard matrix, concurrent reservation dedupe, context revalidation, weather permission/freshness, mocked exact main.py speech dispatch, and commerce blocking.
+- Earlier Hub suite: 8 passed, 2 Qt tests skipped. Existing upgrade suite: 7 backend groups passed including 6/6 protected hashes; blocked at PyQt6 frontend. Priority suite: first 3 passed, then Qt blocked. Quick doctor still reports warning/missing Ruff. Full pytest and Ruff unavailable in Linux audit environment.
+- Illustrative pure policy timing on this Linux host: 10,000 evaluations in 0.0560 s (~5.60 microseconds per evaluation); excludes DB I/O, voice and provider calls. This is not a Windows PC benchmark. Zero new mandatory packages; no new background service or model.
+- Live Windows UI, actual microphone/speech, mobile pairing, Swiggy OAuth, and installed executable verification remain pending. This version implements a limited explicit-context decision policy, not full generalized human awareness or autonomous commerce.

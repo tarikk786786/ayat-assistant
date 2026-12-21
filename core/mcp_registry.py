@@ -78,6 +78,22 @@ def register_server(
     return {"ok": True, "server": entry}
 
 
+def register_missing_servers(endpoints: dict[str, str], description: str) -> list[str]:
+    """Stage reviewed endpoints without replacing an existing credential or approval."""
+    from core.security_hub import is_emergency_stopped
+    if is_emergency_stopped():
+        raise PermissionError("Emergency stop active")
+    with _lock:
+        existing = {server.get("name") for server in list_servers()}
+        added = []
+        for name, endpoint in endpoints.items():
+            if name not in existing:
+                res = register_server(name, "streamable-http", endpoint, description, approved=False)
+                if res.get("ok"):
+                    added.append(name)
+        return added
+
+
 def set_server_enabled(name: str, enabled: bool) -> dict[str, Any]:
     with _lock:
         data = _load()
@@ -323,6 +339,11 @@ def call_server_tool(name: str, tool_name: str, arguments: dict[str, Any] | None
     srv = next((s for s in list_servers() if s.get("name") == name), None)
     if not srv or not srv.get("enabled") or not srv.get("approved"):
         return {"ok": False, "error": f"MCP server '{name}' unavailable or unapproved"}
+    # Commerce is setup/discovery-only until an operation-specific approval flow exists.
+    # A blanket server approval does not authorize a purchase.
+    from urllib.parse import urlparse
+    if urlparse(str(srv.get("endpoint", ""))).hostname == "mcp.swiggy.com":
+        return {"ok": False, "error": "Swiggy tool execution is disabled in AYAT pending transactional approval support. Use manual checkout."}
     tr = srv.get("transport", "stdio")
     if tr in ("sse", "streamable-http"):
         res = _remote_mcp_session(

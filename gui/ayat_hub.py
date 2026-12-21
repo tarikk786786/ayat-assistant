@@ -449,7 +449,70 @@ class AyatControlCenter(QWidget):
                 self._btn("APPLY TO LIVE SESSION", _apply_live)))
             l.addWidget(o1, 1)
 
-
+            life_title = QLabel("Life Intelligence — proactive, context-aware assistance")
+            life_title.setWordWrap(True)
+            l.addWidget(life_title)
+            checks = {}
+            for key, label in (("life_intelligence_enabled", "Context-aware check-ins"),
+                               ("life_meal_checkins", "Meal assistance"),
+                               ("life_rest_checkins", "Bedtime / rest assistance"),
+                               ("life_context_checkins", "Situation-based offers")):
+                cb = QCheckBox(label); cb.setChecked(bool(cfg[key])); checks[key] = cb
+            l.addLayout(self._row(*checks.values()))
+            fields = {}
+            for key, label in (("life_breakfast_time", "Breakfast (HH:MM)"), ("life_lunch_time", "Lunch (HH:MM)"),
+                               ("life_dinner_time", "Dinner (HH:MM)"), ("life_bedtime", "Bedtime (HH:MM)"),
+                               ("life_quiet_start", "Quiet from (HH:MM)"), ("life_quiet_end", "Quiet until (HH:MM)"),
+                               ("life_cooldown_minutes", "Minimum offer gap (minutes)")):
+                field = self._inp(label); field.setText(str(cfg[key])); fields[key] = field
+            for pair in (("life_breakfast_time", "life_lunch_time"), ("life_dinner_time", "life_bedtime"),
+                         ("life_quiet_start", "life_quiet_end")):
+                l.addLayout(self._row(QLabel(fields[pair[0]].placeholderText()), fields[pair[0]],
+                                      QLabel(fields[pair[1]].placeholderText()), fields[pair[1]]))
+            l.addLayout(self._row(QLabel("Minimum offer gap (minutes)"), fields["life_cooldown_minutes"]))
+            life_out = self._out(120)
+            life_out.setPlainText("Offers are speech-only. Food checkout is manual until authenticated transactional approval is implemented.")
+            def _life_save():
+                from core.settings_service import update_settings
+                from core.voice_guard import PERSONALITY_FILE
+                values = {key: cb.isChecked() for key, cb in checks.items()}
+                values.update({key: field.text().strip() for key, field in fields.items()})
+                saved = update_settings(values, path=PERSONALITY_FILE, strict=True)
+                for key, field in fields.items():
+                    field.setText(str(saved[key]))
+                self._display(life_out, {"saved": True, **{key: saved[key] for key in values}})
+            def _life_status():
+                from core.life_intelligence import status
+                from core.life_food import setup_status
+                self._run_async(life_out, lambda: {"context": status(), "food": setup_status()}, "Reading local context and food setup…")
+            event_box = QComboBox()
+            from core.life_intelligence import EVENTS
+            for event in EVENTS:
+                event_box.addItem(event.replace("_", " ").title(), event)
+            def _life_record():
+                from core.life_intelligence import record_event, status
+                event = event_box.currentData()
+                def work():
+                    record_event(event)
+                    return status()
+                self._run_async(life_out, work, "Saving explicit observation…")
+            def _life_clear():
+                from core.life_intelligence import forget_context, status
+                if self._confirm("Forget life observations", "Clear the temporary self-reported observations? The short offer history remains to prevent repetition."):
+                    def work():
+                        forget_context()
+                        return status()
+                    self._run_async(life_out, work, "Clearing temporary observations…")
+            def _food_setup():
+                from core.life_food import stage_servers
+                if self._confirm("Set up Swiggy", "Add official food, grocery and dining MCP entries as disabled and unapproved? This won't authenticate or place any order."):
+                    self._run_async(life_out, stage_servers, "Staging official MCP endpoints…")
+            l.addLayout(self._row(self._btn("SAVE LIFE SETTINGS", _life_save), self._btn("LIFE STATUS", _life_status)))
+            l.addLayout(self._row(event_box, self._btn("RECORD MY OBSERVATION", _life_record), self._btn("FORGET OBSERVATIONS", _life_clear)))
+            l.addLayout(self._row(self._btn("STAGE SWIGGY CONNECTORS", _food_setup),
+                                  self._btn("OPEN FOOD WEBSITE", lambda: webbrowser.open("https://www.swiggy.com/")),
+                                  self._btn("BUILDER ACCESS", lambda: webbrowser.open("https://mcp.swiggy.com/builders/"))))
+            l.addWidget(life_out, 1)
             return p
 
         def _t1():

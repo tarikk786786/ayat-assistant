@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import os
 import tempfile
 import threading
@@ -55,6 +56,18 @@ SETTINGS_SCHEMA: dict[str, dict[str, Any]] = {
     "resource_mode": {"type": str, "default": "auto", "choices": ("auto", "ultra_low_power", "lightweight", "balanced", "performance")},
     "camera_enabled": {"type": bool, "default": False},
     "calling_audio_only": {"type": bool, "default": True},
+    "life_intelligence_enabled": {"type": bool, "default": True},
+    "life_meal_checkins": {"type": bool, "default": True},
+    "life_rest_checkins": {"type": bool, "default": True},
+    "life_context_checkins": {"type": bool, "default": True},
+    "life_breakfast_time": {"type": str, "default": "08:00", "format": "hhmm"},
+    "life_lunch_time": {"type": str, "default": "13:00", "format": "hhmm"},
+    "life_dinner_time": {"type": str, "default": "20:00", "format": "hhmm"},
+    "life_bedtime": {"type": str, "default": "23:00", "format": "hhmm"},
+    "life_quiet_start": {"type": str, "default": "23:30", "format": "hhmm"},
+    "life_quiet_end": {"type": str, "default": "07:00", "format": "hhmm"},
+    "life_cooldown_minutes": {"type": float, "default": 30.0, "min": 15, "max": 120},
+
 }
 
 
@@ -124,6 +137,8 @@ def _validate_value(key: str, value: Any) -> Any:
         if not isinstance(value, str):
             raise ValueError(f"'{key}' must be text")
         val = value.strip()
+    if spec.get("format") == "hhmm" and not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", val):
+        raise ValueError(f"'{key}' must use 24-hour HH:MM time")
     if "choices" in spec and val not in spec["choices"]:
         raise ValueError(f"Invalid value '{val}' for '{key}'; allowed: {spec['choices']}")
     return val
