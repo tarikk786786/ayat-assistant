@@ -106,3 +106,18 @@ a small built-in fallback — instead of crashing.
 - Settings and keys live in `config/api_keys.json` through
   `memory/config_manager.py`; never write that file directly.
 - Keep to the libraries already in `requirements.txt`.
+
+## AYAT Permanent Master Instructions
+
+- Owner: **Tarik Islam** | Assistant: **AYAT**
+- Target hardware: **Intel Core i5 3rd gen, 8 GB RAM, 1 GB GPU, Windows PC, limited storage**.
+- Read these permanent specs before any substantial change:
+  - `docs/AYAT_MASTER_REQUIREMENTS.md`
+  - `docs/AYAT_HARDWARE_PROFILE.md`
+  - `docs/AYAT_CURRENT_STATUS.md`
+  - `docs/AYAT_DEVELOPMENT_RULES.md`
+  - `docs/AYAT_TESTING_POLICY.md`
+  - `docs/AYAT_ARCHITECTURE.md`
+  - `docs/AYAT_CAPABILITY_MATRIX.md`
+  - `docs/AYAT_DECISION_LOG.md`
+- Non-negotiables: one authoritative AI controller (`core/multi_brain.py` + `core/gemini.py`), no Ollama or heavy local models, no mandatory paid APIs, Hindi & Urdu first -> Hinglish -> English, `truststore` TLS intact, and verify via `tools/ayat_doctor.py` before claiming completion.
