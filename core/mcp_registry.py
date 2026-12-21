@@ -127,7 +127,7 @@ def _stdio_rpc_session(endpoint: str, calls: list[dict[str, Any]], timeout: floa
     import shlex
     import subprocess
 
-    argv = shlex.split(endpoint, posix=False)
+    argv = [a.strip('"') for a in shlex.split(endpoint, posix=False)]
     if not argv or shutil.which(argv[0]) is None:
         return {"ok": False, "error": f"Executable not found: {argv[0] if argv else ''}"}
 
