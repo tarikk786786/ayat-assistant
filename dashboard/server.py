@@ -1433,8 +1433,10 @@ class DashboardServer:
                 f"https://{self._ip}:{SECURE_PORT}/{path}{query}",
                 status_code=307)
 
+        import sys as _sys
+        _ucfg_extra = {"log_config": None} if (_sys.stdout is None or not hasattr(_sys.stdout, "isatty") or not _sys.stdout.isatty()) else {"use_colors": False}
         cfg = uvicorn.Config(bounce, host="0.0.0.0", port=PORT,
-                             log_level="warning")
+                             log_level="warning", **_ucfg_extra)
         print(f"[Dashboard] Type by hand:  {self._ip}:{PORT}  "
               f"(sends you to the secure page)")
         await uvicorn.Server(cfg).serve()
@@ -1488,9 +1490,12 @@ class DashboardServer:
                   'config/api_keys.json (your phone will ask you to trust the '
                   'certificate once).')
 
+        import sys as _sys
+        _ucfg_extra = {"log_config": None} if (_sys.stdout is None or not hasattr(_sys.stdout, "isatty") or not _sys.stdout.isatty()) else {"use_colors": False}
         cfg = uvicorn.Config(
             self.app, host="0.0.0.0",
             port=SECURE_PORT if use_ssl else PORT, log_level="warning",
+            **_ucfg_extra,
             **({"ssl_keyfile": str(ssl_key), "ssl_certfile": str(ssl_cert)}
                if use_ssl else {}),
         )

@@ -23,16 +23,18 @@ if _platform.system() == "Windows":
 # down on startup. Reconfiguring to UTF-8 with a replacement fallback costs
 # nothing and makes the app launch the same way in every locale.
 import sys as _sys
+import os as _os
 
 for _stream in ("stdout", "stderr"):
     try:
         _s = getattr(_sys, _stream, None)
-        if _s is not None and hasattr(_s, "reconfigure"):
+        if _s is None:
+            setattr(_sys, _stream, open(_os.devnull, "w", encoding="utf-8", errors="replace"))
+        elif hasattr(_s, "reconfigure"):
             _s.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
-        pass          # pythonw / redirected pipes / anything exotic — never fatal
+        pass          # redirected pipes / anything exotic — never fatal
 
-import os as _os
 for _cert_var in ("SSL_CERT_FILE", "PIP_CERT", "NODE_EXTRA_CA_CERTS"):
     _cv = _os.environ.get(_cert_var, "")
     if _cv and ("proxy_cert_" in _cv or not _os.path.exists(_cv)):
