@@ -1555,8 +1555,6 @@ def _scan_ocr(monitor: dict, deadline: float) -> list[Element]:
     # RapidOCR returns (results, elapsed); PaddleOCR returns a nested list. The
     # shapes differ, the useful part does not: a box and a string.
     rows = result[0] if isinstance(result, tuple) else result
-    if rows and isinstance(rows[0], list) and rows and not isinstance(rows[0][0], (list, tuple)):
-        rows = rows
 
     out: list[Element] = []
     for row in rows or []:
