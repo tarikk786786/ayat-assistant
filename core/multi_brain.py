@@ -15,6 +15,7 @@ memory across all models, and tracks availability & latency.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 import re
@@ -58,6 +59,7 @@ _key_idx: dict[str, int] = {}
 _cache: dict[str, tuple[float, dict[str, Any]]] = {}
 _CACHE_TTL = 180.0
 _CACHE_MAX = 128
+_tls = threading.local()
 
 PROVIDERS: dict[str, dict[str, Any]] = {
     "gemini": {
@@ -290,78 +292,109 @@ def select_provider_chain(task_type: str = "reasoning") -> list[str]:
     return usable
 
 
-def chat_with_fallback(prompt: str, task_type: str = "reasoning", timeout: float = 20.0) -> dict[str, Any]:
-    """Execute prompt through intelligent task routing + multi-provider fallback."""
-    cache_key = f"{task_type}:{prompt[:200]}"
+def chat_with_fallback(
+    prompt: str,
+    task_type: str = "reasoning",
+    timeout: float = 20.0,
+    excluded_providers: set[str] | list[str] | tuple[str, ...] | None = None,
+    max_attempts: int = 5,
+    total_deadline_s: float = 35.0,
+    use_cache: bool = True,
+) -> dict[str, Any]:
+    """Execute prompt through intelligent task routing + bounded non-recursive fallback."""
+    sys_prompt = _shared_system_prompt()
+    digest = hashlib.sha256(f"{task_type}\0{sys_prompt}\0{prompt}".encode("utf-8")).hexdigest()
+    cache_key = f"{task_type}:{digest}"
     now = time.monotonic()
-    if cache_key in _cache:
+    if use_cache and cache_key in _cache:
         ts, val = _cache[cache_key]
         if now - ts < _CACHE_TTL:
             return {**val, "cached": True}
 
-    chain = select_provider_chain(task_type)
-    if not chain:
-        return {"ok": False, "error": "No configured AI providers or local Ollama reachable."}
+    active_set: set[str] = getattr(_tls, "active_providers", None) or set()
+    if getattr(_tls, "active_providers", None) is None:
+        _tls.active_providers = active_set
+    excluded = set(excluded_providers or ()) | active_set
 
-    sys_prompt = _shared_system_prompt()
+    chain = [p for p in select_provider_chain(task_type) if p != "sarvam" and p not in excluded]
+    if not chain:
+        return {"ok": False, "error": "No configured AI providers or local Ollama reachable (all excluded or unavailable)."}
+
     errors: list[str] = []
+    deadline = time.monotonic() + max(1.0, float(total_deadline_s))
+    attempts = 0
 
     for pid in chain:
-        if pid == "sarvam":
-            continue
+        if attempts >= max_attempts or time.monotonic() >= deadline:
+            errors.append("bounded budget/deadline reached")
+            break
+        attempts += 1
+        rem_timeout = max(1.5, min(float(timeout), deadline - time.monotonic()))
+        active_set.add(pid)
         t0 = time.perf_counter()
-        if pid == "gemini":
+        try:
+            if pid == "gemini":
+                try:
+                    from core import gemini
+                    tier = gemini.FAST if task_type == "fast" else gemini.SMART
+                    txt = gemini.text(
+                        f"{sys_prompt}\n\nUser: {prompt}",
+                        tier=tier,
+                        timeout_ms=int(rem_timeout * 1000),
+                        allow_multibrain=False,
+                    )
+                    dt = round((time.perf_counter() - t0) * 1000, 1)
+                    if txt:
+                        _record_stat("gemini", True, dt, tier)
+                        res = {"ok": True, "provider": "gemini", "model": tier, "latency_ms": dt, "text": txt, "cached": False}
+                        if use_cache:
+                            _store_cache(cache_key, res)
+                        return res
+                    errors.append("gemini: empty response")
+                except Exception as e:
+                    errors.append(f"gemini: {e}")
+                    _record_stat("gemini", False, (time.perf_counter() - t0) * 1000)
+                continue
+
+            meta = PROVIDERS[pid]
+            key = _next_key(pid)
+            headers = {"Content-Type": "application/json"}
+            if key:
+                headers["Authorization"] = f"Bearer {key}"
+            payload = {
+                "model": meta["default_model"],
+                "messages": [
+                    {"role": "system", "content": sys_prompt},
+                    {"role": "user", "content": prompt},
+                ],
+                "temperature": 0.6,
+            }
             try:
-                from core import gemini
-                tier = gemini.FAST if task_type == "fast" else gemini.SMART
-                txt = gemini.text(f"{sys_prompt}\n\nUser: {prompt}", tier=tier)
+                with httpx.Client(timeout=rem_timeout) as client:
+                    r = client.post(f"{meta['base_url']}/chat/completions", headers=headers, json=payload)
                 dt = round((time.perf_counter() - t0) * 1000, 1)
+                if r.status_code == 429:
+                    _cooldowns[pid] = time.monotonic() + 120.0
+                    _record_stat(pid, False, dt)
+                    errors.append(f"{pid}: 429 rate limited")
+                    continue
+                if r.status_code != 200:
+                    _record_stat(pid, False, dt)
+                    errors.append(f"{pid}: HTTP {r.status_code}")
+                    continue
+                txt = ((r.json().get("choices") or [{}])[0].get("message") or {}).get("content", "")
                 if txt:
-                    _record_stat("gemini", True, dt, tier)
-                    res = {"ok": True, "provider": "gemini", "model": tier, "latency_ms": dt, "text": txt, "cached": False}
-                    _store_cache(cache_key, res)
+                    _record_stat(pid, True, dt, meta["default_model"])
+                    res = {"ok": True, "provider": pid, "model": meta["default_model"], "latency_ms": dt, "text": txt, "cached": False}
+                    if use_cache:
+                        _store_cache(cache_key, res)
                     return res
             except Exception as e:
-                errors.append(f"gemini: {e}")
-                _record_stat("gemini", False, (time.perf_counter() - t0) * 1000)
-            continue
-
-        meta = PROVIDERS[pid]
-        key = _next_key(pid)
-        headers = {"Content-Type": "application/json"}
-        if key:
-            headers["Authorization"] = f"Bearer {key}"
-        payload = {
-            "model": meta["default_model"],
-            "messages": [
-                {"role": "system", "content": sys_prompt},
-                {"role": "user", "content": prompt},
-            ],
-            "temperature": 0.6,
-        }
-        try:
-            with httpx.Client(timeout=timeout) as client:
-                r = client.post(f"{meta['base_url']}/chat/completions", headers=headers, json=payload)
-            dt = round((time.perf_counter() - t0) * 1000, 1)
-            if r.status_code == 429:
-                _cooldowns[pid] = time.monotonic() + 120.0
+                dt = round((time.perf_counter() - t0) * 1000, 1)
                 _record_stat(pid, False, dt)
-                errors.append(f"{pid}: 429 rate limited")
-                continue
-            if r.status_code != 200:
-                _record_stat(pid, False, dt)
-                errors.append(f"{pid}: HTTP {r.status_code}")
-                continue
-            txt = ((r.json().get("choices") or [{}])[0].get("message") or {}).get("content", "")
-            if txt:
-                _record_stat(pid, True, dt, meta["default_model"])
-                res = {"ok": True, "provider": pid, "model": meta["default_model"], "latency_ms": dt, "text": txt, "cached": False}
-                _store_cache(cache_key, res)
-                return res
-        except Exception as e:
-            dt = round((time.perf_counter() - t0) * 1000, 1)
-            _record_stat(pid, False, dt)
-            errors.append(f"{pid}: {e}")
+                errors.append(f"{pid}: {e}")
+        finally:
+            active_set.discard(pid)
 
     return {"ok": False, "error": "All providers in fallback chain failed", "details": errors}
 

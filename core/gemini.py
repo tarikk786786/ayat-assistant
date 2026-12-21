@@ -744,9 +744,44 @@ def _provider_call(model: str, contents, config, timeout_ms: int):
     return _Reply(text_out)
 
 
+def _multibrain_fallback(contents, config, timeout_ms: int):
+    """Non-recursive fallback to MultiBrain excluding 'gemini'."""
+    if getattr(_fallback_tls, "in_fallback", False):
+        return None
+    _fallback_tls.in_fallback = True
+    try:
+        from core.multi_brain import chat_with_fallback
+        messages, _ = _to_openai_messages(contents, config)
+        prompt_str = "\n".join(
+            f"{m['role']}: {m['content']}" for m in messages if isinstance(m.get("content"), str)
+        ).strip()
+        if not prompt_str:
+            return None
+        mb = chat_with_fallback(
+            prompt_str,
+            task_type="reasoning",
+            timeout=max(8.0, timeout_ms / 1000.0),
+            excluded_providers={"gemini"},
+            max_attempts=4,
+            total_deadline_s=25.0,
+        )
+        if mb.get("ok") and (mb.get("text") or "").strip():
+            print(f"[Gemini] Fallback answered via MultiBrain ({mb.get('provider')})")
+            return _Reply(mb["text"])
+    except Exception as _mb_exc:
+        print(f"[Gemini] MultiBrain fallback skipped: {_mb_exc}")
+    finally:
+        _fallback_tls.in_fallback = False
+    return None
+
+
+_fallback_tls = threading.local()
+
+
 def call(contents, tier: str = FAST, config=None,
          timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = "",
-         provider: str = "", vision: bool = False, extra_body: dict | None = None):
+         provider: str = "", vision: bool = False, extra_body: dict | None = None,
+         allow_multibrain: bool = True):
     """Run one generation, walking the ladder until one answers.
 
     `vision=True`: the request IS a picture (plugins written for Torvis pass
@@ -816,19 +851,10 @@ def call(contents, tier: str = FAST, config=None,
     cl = None
     # If every Gemini rung on this ladder is already cooling down (quota/gone),
     # avoid wasting 30+ seconds retrying exhausted models — jump to MultiBrain first.
-    if not any(not _cooling(m) for m in ladder) and tier != SEARCH and not vision and not _carries_recording(contents):
-        try:
-            from core.multi_brain import chat_with_fallback
-            messages, _ = _to_openai_messages(contents, config)
-            prompt_str = "\n".join(
-                f"{m['role']}: {m['content']}" for m in messages if isinstance(m.get("content"), str)
-            ).strip()
-            if prompt_str:
-                mb = chat_with_fallback(prompt_str, task_type="reasoning", timeout=max(10.0, timeout_ms / 1000.0))
-                if mb.get("ok") and (mb.get("text") or "").strip():
-                    return _Reply(mb["text"])
-        except Exception:
-            pass
+    if allow_multibrain and not any(not _cooling(m) for m in ladder) and tier != SEARCH and not vision and not _carries_recording(contents):
+        fb = _multibrain_fallback(contents, config, timeout_ms)
+        if fb is not None:
+            return fb
 
     tried = usable_rungs(ladder)
     key_refused = False
@@ -867,28 +893,19 @@ def call(contents, tier: str = FAST, config=None,
                       f"{_UNAVAILABLE_SECONDS // 60} minutes")
             else:
                 print(f"[Gemini] {model}: {type(e).__name__}: {msg[:140]}")
-    if tier != SEARCH and not vision and not _carries_recording(contents):
-        try:
-            from core.multi_brain import chat_with_fallback
-            messages, _ = _to_openai_messages(contents, config)
-            prompt_str = "\n".join(
-                f"{m['role']}: {m['content']}" for m in messages if isinstance(m.get("content"), str)
-            ).strip()
-            if prompt_str:
-                mb = chat_with_fallback(prompt_str, task_type="reasoning", timeout=max(10.0, timeout_ms / 1000.0))
-                if mb.get("ok") and (mb.get("text") or "").strip():
-                    print(f"[Gemini] Fallback answered via MultiBrain ({mb.get('provider')})")
-                    return _Reply(mb["text"])
-        except Exception as _mb_exc:
-            print(f"[Gemini] MultiBrain fallback skipped: {_mb_exc}")
+    if allow_multibrain and tier != SEARCH and not vision and not _carries_recording(contents):
+        fb = _multibrain_fallback(contents, config, timeout_ms)
+        if fb is not None:
+            return fb
     return None
 
 
 def text(contents, tier: str = FAST, config=None,
-         timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = "", default: str = "") -> str:
+         timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = "", default: str = "",
+         allow_multibrain: bool = True) -> str:
     """`call`, reduced to the reply text. `default` when nothing answered."""
     resp = call(contents, tier=tier, config=config,
-                timeout_ms=timeout_ms, key=key)
+                timeout_ms=timeout_ms, key=key, allow_multibrain=allow_multibrain)
     if resp is None:
         return default
     return (getattr(resp, "text", None) or "").strip() or default

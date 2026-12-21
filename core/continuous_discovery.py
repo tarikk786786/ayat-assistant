@@ -143,13 +143,22 @@ def run_discovery_sweep(force: bool = False) -> dict[str, Any]:
     return discoveries
 
 
+_stop_event = threading.Event()
+
+
 def start_daily_discovery(log_fn: Optional[Callable[[str], None]] = None) -> None:
+    """Run startup missed-run recovery and recur every 24h while AYAT runs."""
     def _worker():
-        time.sleep(10.0)
-        try:
-            r = run_discovery_sweep(force=False)
-            if log_fn and not r.get("skipped"):
-                log_fn("SYS: Continuous Discovery sweep updated Upgrade Center.")
-        except Exception:
-            pass
+        if _stop_event.wait(10.0):
+            return
+        while not _stop_event.is_set():
+            try:
+                r = run_discovery_sweep(force=False)
+                if log_fn and not r.get("skipped"):
+                    log_fn("SYS: Continuous Discovery sweep updated Upgrade Center.")
+            except Exception:
+                pass
+            # Re-check every 6 hours so long-running sessions catch the 24h mark cleanly
+            if _stop_event.wait(6 * 3600.0):
+                break
     threading.Thread(target=_worker, name="ayat-discovery", daemon=True).start()

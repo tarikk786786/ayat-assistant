@@ -34,6 +34,7 @@ PLUGIN = {
         "'brain_status' (multi-provider AI Brain availability & latency), "
         "'brain_discover' (discover models for provider id), "
         "'brain_chat' (task-routed multi-provider query with fallback), "
+        "'discover_upgrades' (safe open-source & model discovery sweep), "
         "'github_tool' / 'vercel_tool' (authorized repo/project listing)."
     ),
     "parameters": {
@@ -47,7 +48,7 @@ PLUGIN = {
                     "emergency_stop, ooda_check, start_call, hangup_call, call_history, "
                     "social_monitor, list_mcp, analyze_data, forget_memory, record_feedback, "
                     "discover_apis, search_apis, sync_apis, brain_status, brain_discover, "
-                    "brain_chat, github_tool, vercel_tool"
+                    "brain_chat, discover_upgrades, github_tool, vercel_tool"
                 ),
             },
             "query": {

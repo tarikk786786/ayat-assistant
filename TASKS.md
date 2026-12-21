@@ -22,6 +22,9 @@ Status Legend:
 - [X] Memory Secret Guard, Deduplication & Export (`memory/memory_manager.py`)
 - [X] 12-Hour AM/PM Clocks & AYAT Branding (`gui/window.py`, `gui/widgets.py`, `gui/overlays.py`)
 - [?] Mobile Two-Way Calling (`core/call_manager.py`, `core/audio_resampler.py`, `dashboard/server.py`) — automated tests pass; physical iPhone/Android test pending
+- [X] **Priority 1 & 2 — Non-Recursive MultiBrain Fallback & SHA-256 Cache** (`core/gemini.py`, `core/multi_brain.py`, verified via `tools/test_priority_requirements.py`)
+- [X] **Priority 3 — Lazy `AyatControlCenter` Construction, Async Workers & Adaptive HUD Rendering** (`gui/ayat_hub.py`, `gui/hud.py`, `gui/window.py`) — note: external `AYAT-frontend-10ccaf0.patch` was not found on disk
+- [X] **Priority 4 — Exposed `discover_upgrades` Action & Recurring 24h Discovery Scheduler** (`plugins/ayat_suite.py`, `core/continuous_discovery.py`)
 - [X] Persistent Documentation Suite (`MASTER_REQUIREMENTS.md`, `ARCHITECTURE.md`, `IMPLEMENTATION_STATUS.md`, `BUG_REPORT.md`, `TEST_REPORT.md`, `CHANGELOG.md`, `RUN_STATE.md`)
 
 ## Blocked / Failed Items
