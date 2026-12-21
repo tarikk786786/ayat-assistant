@@ -4,7 +4,7 @@
 |---|---|---|
 | Google Gemini / Gemini Live | **Connected and verified** | `truststore` TLS + live `chat_with_fallback` (`fast`) verified |
 | OpenRouter / DeepSeek / NVIDIA / HF / AI/ML API | **Connected and verified** | Live `discover_provider_models` returned `25 / 2 / 25 / 25 / 25` models |
-| Groq | **Authentication failed** | Configured key rejected with `401 invalid_api_key` |
+| Groq | **Connected and verified** | `11` models discovered; live `openai/gpt-oss-120b` inference `ok: True` (`1168.5 ms`) |
 | Sarvam AI | **Missing credentials** | `SARVAM_API_KEY` not configured |
 | Ollama | **Disabled / Unavailable** | Excluded from default routing per permanent hardware rules |
 | Local News & Weather (Balasore/Odisha) | **Connected and verified** | 5/5 cold-start runs returned live headlines + Open-Meteo weather |

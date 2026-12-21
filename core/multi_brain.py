@@ -83,7 +83,7 @@ PROVIDERS: dict[str, dict[str, Any]] = {
         "label": "Groq",
         "env_keys": ("GROQ_API_KEYS", "GROQ_API_KEY"),
         "base_url": "https://api.groq.com/openai/v1",
-        "default_model": "llama-3.3-70b-versatile",
+        "default_model": "openai/gpt-oss-120b",
         "free_or_local": True,
         "caps": ("fast", "coding", "reasoning", "automation"),
     },
