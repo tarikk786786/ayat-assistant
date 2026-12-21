@@ -106,6 +106,43 @@ class AyatControlCenter(QWidget):
         except RuntimeError:
             pass
 
+    def _format_memory_human(self, mem: dict) -> str:
+        """Render AYAT long-term memory as clean grouped sections without raw JSON."""
+        if getattr(self, "_dev_mode", False):
+            return json.dumps(mem, indent=2, ensure_ascii=False)
+        sections: list[str] = []
+        order = ("identity", "preferences", "projects", "relationships", "wishes", "notes", "feedback", "sessions")
+        keys = [k for k in order if k in mem] + [k for k in mem if k not in order]
+        for cat in keys:
+            data = mem.get(cat)
+            if not data:
+                continue
+            lines = [cat.replace("_", " ").upper()]
+            if isinstance(data, dict):
+                for k, v in data.items():
+                    if isinstance(v, dict):
+                        val = str(v.get("value") or "").strip()
+                        upd = str(v.get("updated") or v.get("ts") or "").strip()
+                        suffix = f"  ({upd})" if upd else ""
+                        if k.startswith("fb_"):
+                            lines.append(f"  • {val}{suffix}")
+                        else:
+                            label = str(k).replace("_", " ").title()
+                            lines.append(f"  • {label}: {val}{suffix}")
+                    else:
+                        label = str(k).replace("_", " ").title()
+                        lines.append(f"  • {label}: {v}")
+            elif isinstance(data, list):
+                for item in data[-10:]:
+                    if isinstance(item, dict):
+                        dt = str(item.get("date") or item.get("ts") or "").strip()
+                        sm = str(item.get("summary") or item.get("text") or item).strip()
+                        lines.append(f"  • {sm}" + (f"  ({dt})" if dt else ""))
+                    else:
+                        lines.append(f"  • {item}")
+            sections.append("\n".join(lines))
+        return "\n\n".join(sections) if sections else "No memories saved yet. Add a preference above!"
+
     def _format_human(self, val: object, indent: int = 0) -> str:
         """Render dicts/lists as readable Label: Value lines instead of raw JSON."""
         if getattr(self, "_dev_mode", False):
@@ -383,7 +420,7 @@ class AyatControlCenter(QWidget):
             def _cb_ref():
                 from core.security_hub import get_permissions
                 pm = get_permissions()
-                o4.setPlainText(json.dumps({k: pm[k] for k in ("browser_control_enabled", "screen_capture_enabled", "file_write_enabled", "camera_enabled", "emergency_stop_active")}, indent=2))
+                o4.setPlainText(self._format_human({k: pm[k] for k in ("browser_control_enabled", "screen_capture_enabled", "file_write_enabled", "camera_enabled", "emergency_stop_active")}))
             def _cb_tog(k):
                 from core.security_hub import get_permissions, set_permission
                 set_permission(k, not get_permissions().get(k, False)); _cb_ref()
@@ -434,12 +471,12 @@ class AyatControlCenter(QWidget):
 
         def _t5():
             # 6. Memory & Preferences (reads actual memory/long_term.json!)
-            p, l = self._page("Memory & Preferences (memory/long_term.json)")
+            p, l = self._page("Memory & Preferences")
             mem_k = self._inp("Memory key (e.g. favorite_food)"); mem_v = self._inp("Value (e.g. Biryani)")
             o6 = self._out()
             def _m_ref():
                 from memory.memory_manager import load_memory
-                o6.setPlainText(json.dumps(load_memory(), indent=2, ensure_ascii=False))
+                o6.setPlainText(self._format_memory_human(load_memory()))
             def _m_add():
                 from memory.memory_manager import remember
                 if mem_k.text().strip():
@@ -460,7 +497,7 @@ class AyatControlCenter(QWidget):
             def _m_dedup():
                 from memory.memory_manager import deduplicate_memory
                 res = deduplicate_memory()
-                o6.setPlainText(json.dumps({"deduplication": res}, indent=2) + "\n\n" + json.dumps(__import__("memory.memory_manager", fromlist=["x"]).load_memory(), indent=2, ensure_ascii=False))
+                o6.setPlainText(self._format_human({"deduplication": res}) + "\n\n" + self._format_memory_human(__import__("memory.memory_manager", fromlist=["x"]).load_memory()))
             def _m_exp():
                 from memory.memory_manager import export_memory
                 o6.setPlainText(f"Exported long-term memory to:\n{export_memory()}")
@@ -540,10 +577,10 @@ class AyatControlCenter(QWidget):
                 if soc_body.text().strip():
                     add_draft("social", soc_tag.text().strip() or "general", soc_body.text().strip())
                     soc_body.clear()
-                o10.setPlainText(json.dumps(list_drafts(), indent=2))
+                o10.setPlainText(self._format_human(list_drafts()))
             l.addLayout(self._row(soc_tag, soc_body))
-            l.addLayout(self._row(self._btn("MONITOR HASHTAG", _s_mon), self._btn("SAVE DRAFT", _s_draft), self._btn("LIST DRAFTS", lambda: o10.setPlainText(json.dumps(__import__("core.social_intelligence", fromlist=["x"]).list_drafts(), indent=2)))))
-            l.addWidget(o10, 1); self._tab_loaders[9] = lambda: o10.setPlainText(json.dumps(__import__("core.social_intelligence", fromlist=["x"]).list_drafts(), indent=2))
+            l.addLayout(self._row(self._btn("MONITOR HASHTAG", _s_mon), self._btn("SAVE DRAFT", _s_draft), self._btn("LIST DRAFTS", lambda: o10.setPlainText(self._format_human(__import__("core.social_intelligence", fromlist=["x"]).list_drafts())))))
+            l.addWidget(o10, 1); self._tab_loaders[9] = lambda: o10.setPlainText(self._format_human(__import__("core.social_intelligence", fromlist=["x"]).list_drafts()))
 
             return p
 
@@ -554,7 +591,7 @@ class AyatControlCenter(QWidget):
             prov_box = QComboBox(); prov_box.addItems([x["key"] for x in PROVIDERS])
             tok_in = self._inp("Paste token/API key (stored locally, never shown)..."); tok_in.setEchoMode(QLineEdit.EchoMode.Password)
             o11 = self._out()
-            def _a_ref(): o11.setPlainText(json.dumps(get_account_statuses(), indent=2))
+            def _a_ref(): o11.setPlainText(self._format_human(get_account_statuses()))
             def _a_save(): set_account_token(prov_box.currentText(), tok_in.text()); tok_in.clear(); _a_ref()
             def _a_rev(): revoke_account_token(prov_box.currentText()); _a_ref()
             def _a_verify():
@@ -580,7 +617,7 @@ class AyatControlCenter(QWidget):
                 payload = {"call": CALL_MANAGER.snapshot(), "policy": _gcp(), "history_count": len(list_history()), "adapters": [a["label"] + (" [ON]" if a["enabled"] else " [OFF]") for a in get_telecom_adapters()]}
                 if extra is not None:
                     payload["action_result"] = extra
-                o12.setPlainText(json.dumps(payload, indent=2))
+                o12.setPlainText(self._format_human(payload))
             def _c_act(fn): _c_ref(fn())
             def _start_inapp_call():
                 win = self.window()
@@ -658,10 +695,10 @@ class AyatControlCenter(QWidget):
                 self._run_async(o12, _work, "Opening AYAT Web Call UI with auto-login...")
 
             l.addLayout(self._row(
-                self._btn("CALL HISTORY", lambda: o12.setPlainText(json.dumps(list_history(), indent=2))),
+                self._btn("CALL HISTORY", lambda: o12.setPlainText(self._format_human(list_history()))),
                 self._btn("CLEAR HISTORY", lambda: (clear_history(), _c_ref("cleared"))),
                 self._btn("OPEN WEB CALL UI", _open_web_call),
-                self._btn("ICE / WEBRTC", lambda: o12.setPlainText(json.dumps(__import__("core.telecom_adapters", fromlist=["x"]).get_ice_config(), indent=2))),
+                self._btn("ICE / WEBRTC", lambda: o12.setPlainText(self._format_human(__import__("core.telecom_adapters", fromlist=["x"]).get_ice_config()))),
                 self._btn("REFRESH", lambda: _c_ref()),
             ))
             def _setup_asterisk():
@@ -729,7 +766,7 @@ class AyatControlCenter(QWidget):
                 def _work():
                     try:
                         res = fetch_nearby_news_and_alerts(c, sources=selected)
-                        txt = res.get("digest") or json.dumps(res, indent=2)
+                        txt = res.get("digest") or self._format_human(res)
                     except Exception as exc:
                         txt = f"Failed to load nearby news & alerts for {c}: {exc}"
                     try:
@@ -740,12 +777,12 @@ class AyatControlCenter(QWidget):
             l.addLayout(self._row(s_w, s_n, s_y, s_i))
             l.addLayout(self._row(city_in, self._btn("FETCH NEARBY", lambda: _nb_go(False)), self._btn("SHOW IN HUD NEWS", lambda: _nb_go(True))))
             l.addLayout(self._row(
-                self._btn("START MONITOR", lambda: o13.setPlainText(json.dumps(__import__("core.nearby_alerts", fromlist=["x"]).AWARENESS_MONITOR.start(), indent=2))),
-                self._btn("PAUSE MONITOR", lambda: o13.setPlainText(json.dumps(__import__("core.nearby_alerts", fromlist=["x"]).AWARENESS_MONITOR.pause(), indent=2))),
+                self._btn("START MONITOR", lambda: o13.setPlainText(self._format_human(__import__("core.nearby_alerts", fromlist=["x"]).AWARENESS_MONITOR.start()))),
+                self._btn("PAUSE MONITOR", lambda: o13.setPlainText(self._format_human(__import__("core.nearby_alerts", fromlist=["x"]).AWARENESS_MONITOR.pause()))),
                 self._btn("SYNC NOW", lambda: self._run_async(o13, lambda: __import__("core.nearby_alerts", fromlist=["x"]).AWARENESS_MONITOR.sync_now(), "Syncing hyperlocal awareness & alerts...")),
-                self._btn("UNREAD FEED", lambda: o13.setPlainText(json.dumps(__import__("core.nearby_alerts", fromlist=["x"]).list_awareness_items(unread_only=True), indent=2))),
-                self._btn("MONITOR STATUS", lambda: o13.setPlainText(json.dumps(__import__("core.nearby_alerts", fromlist=["x"]).AWARENESS_MONITOR.status(), indent=2))),
-                self._btn("MARK ALL READ", lambda: o13.setPlainText(json.dumps(__import__("core.nearby_alerts", fromlist=["x"]).mark_all_awareness_read(), indent=2))),
+                self._btn("UNREAD FEED", lambda: o13.setPlainText(self._format_human(__import__("core.nearby_alerts", fromlist=["x"]).list_awareness_items(unread_only=True)))),
+                self._btn("MONITOR STATUS", lambda: o13.setPlainText(self._format_human(__import__("core.nearby_alerts", fromlist=["x"]).AWARENESS_MONITOR.status()))),
+                self._btn("MARK ALL READ", lambda: o13.setPlainText(self._format_human(__import__("core.nearby_alerts", fromlist=["x"]).mark_all_awareness_read()))),
             ))
             l.addWidget(o13, 1); self._tab_loaders[12] = lambda: _nb_go(False)
 
@@ -778,7 +815,7 @@ class AyatControlCenter(QWidget):
                 self._btn("REMOVE MCP", _m_del),
                 self._btn("ACTIVEPIECES", lambda: self._run_async(o14, lambda: __import__("core.activepieces_gateway", fromlist=["x"]).get_gateway_status(), "Checking Activepieces CE Gateway...")),
                 self._btn("DISCOVER AP", lambda: self._run_async(o14, lambda: __import__("core.activepieces_gateway", fromlist=["x"]).discover_activepieces_tools(), "Discovering Activepieces MCP tools...")),
-                self._btn("AP COMPOSE", lambda: o14.setPlainText(json.dumps(__import__("core.activepieces_gateway", fromlist=["x"]).generate_activepieces_docker_compose(), indent=2))),
+                self._btn("AP COMPOSE", lambda: o14.setPlainText(self._format_human(__import__("core.activepieces_gateway", fromlist=["x"]).generate_activepieces_docker_compose()))),
                 self._btn("SYNC WORLD APIS", _api_sync),
                 self._btn("MY GITHUB", lambda: self._run_async(o14, lambda: __import__("core.dev_integrations", fromlist=["x"]).github_user_repos(), "Fetching GitHub repositories...")),
                 self._btn("MY VERCEL", lambda: self._run_async(o14, lambda: __import__("core.dev_integrations", fromlist=["x"]).vercel_list_projects(), "Fetching Vercel projects...")),
@@ -805,8 +842,8 @@ class AyatControlCenter(QWidget):
             ))
             l.addLayout(self._row(
                 self._btn("SCORECARD & STATUS", lambda: self._run_async(o15, lambda: __import__("core.improvement_controller", fromlist=["x"]).IMPROVEMENT_CONTROLLER.status(), "Computing evidence-based Quality Scorecard...")),
-                self._btn("START MONITOR", lambda: o15.setPlainText(json.dumps(__import__("core.improvement_controller", fromlist=["x"]).IMPROVEMENT_CONTROLLER.start(), indent=2))),
-                self._btn("PAUSE MONITOR", lambda: o15.setPlainText(json.dumps(__import__("core.improvement_controller", fromlist=["x"]).IMPROVEMENT_CONTROLLER.pause(), indent=2))),
+                self._btn("START MONITOR", lambda: o15.setPlainText(self._format_human(__import__("core.improvement_controller", fromlist=["x"]).IMPROVEMENT_CONTROLLER.start()))),
+                self._btn("PAUSE MONITOR", lambda: o15.setPlainText(self._format_human(__import__("core.improvement_controller", fromlist=["x"]).IMPROVEMENT_CONTROLLER.pause()))),
                 self._btn("HEALTH CHECK", lambda: self._run_async(o15, lambda: __import__("core.improvement_controller", fromlist=["x"]).IMPROVEMENT_CONTROLLER.run_health_check_now(), "Running resource-guarded health check...")),
             ))
             l.addWidget(o15, 1); self._tab_loaders[14] = _b_dash
