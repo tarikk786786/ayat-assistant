@@ -699,7 +699,9 @@ class AyatControlCenter(QWidget):
             l.addLayout(self._row(
                 self._btn("REGISTER MCP", _m_add2),
                 self._btn("HEALTH CHECK", _m_hc),
+                self._btn("MCP TOOLS", lambda: self._run_async(o14, lambda: __import__("core.mcp_registry", fromlist=["x"]).list_server_tools(m_name.text().strip() or "activepieces"), "Discovering MCP tools...")),
                 self._btn("REMOVE MCP", _m_del),
+                self._btn("ACTIVEPIECES", lambda: self._run_async(o14, lambda: __import__("core.activepieces_gateway", fromlist=["x"]).get_gateway_status(), "Checking Activepieces CE Gateway...")),
                 self._btn("SYNC WORLD APIS", _api_sync),
                 self._btn("MY GITHUB", lambda: self._run_async(o14, lambda: __import__("core.dev_integrations", fromlist=["x"]).github_user_repos(), "Fetching GitHub repositories...")),
                 self._btn("MY VERCEL", lambda: self._run_async(o14, lambda: __import__("core.dev_integrations", fromlist=["x"]).vercel_list_projects(), "Fetching Vercel projects...")),

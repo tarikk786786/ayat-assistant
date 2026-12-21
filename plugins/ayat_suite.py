@@ -35,6 +35,8 @@ PLUGIN = {
         "'brain_discover' (discover models for provider id), "
         "'brain_chat' (task-routed multi-provider query with fallback), "
         "'discover_upgrades' (safe open-source & model discovery sweep), "
+        "'activepieces_status' / 'activepieces_discover' / 'activepieces_run' (Activepieces CE gateway), "
+        "'mcp_tools' / 'mcp_call' (execute approved MCP server tools), "
         "'github_tool' / 'vercel_tool' (authorized repo/project listing)."
     ),
     "parameters": {
@@ -48,7 +50,8 @@ PLUGIN = {
                     "emergency_stop, ooda_check, start_call, hangup_call, call_history, notify_by_call, "
                     "social_monitor, list_mcp, analyze_data, forget_memory, record_feedback, "
                     "discover_apis, search_apis, sync_apis, brain_status, brain_discover, "
-                    "brain_chat, discover_upgrades, github_tool, vercel_tool"
+                    "brain_chat, discover_upgrades, activepieces_status, activepieces_discover, "
+                    "activepieces_run, mcp_tools, mcp_call, github_tool, vercel_tool"
                 ),
             },
             "query": {
@@ -154,6 +157,32 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         if action == "list_mcp":
             from core.mcp_registry import list_servers, sdk_available
             return json.dumps({"sdk_installed": sdk_available(), "servers": list_servers()}, ensure_ascii=False)
+
+        if action == "mcp_tools":
+            from core.mcp_registry import list_server_tools
+            return json.dumps(list_server_tools(query or "activepieces"), ensure_ascii=False)[:1500]
+
+        if action == "mcp_call":
+            from core.mcp_registry import call_server_tool
+            parts = (query or "").split("|", 2)
+            srv, tname = (parts[0].strip(), parts[1].strip()) if len(parts) >= 2 else ("activepieces", query.strip())
+            targs = json.loads(parts[2]) if len(parts) >= 3 and parts[2].strip().startswith("{") else {}
+            return json.dumps(call_server_tool(srv, tname, targs), ensure_ascii=False)[:1500]
+
+        if action == "activepieces_status":
+            from core.activepieces_gateway import get_gateway_status
+            return json.dumps(get_gateway_status(), ensure_ascii=False)
+
+        if action == "activepieces_discover":
+            from core.activepieces_gateway import discover_activepieces_tools
+            return json.dumps(discover_activepieces_tools(), ensure_ascii=False)[:1500]
+
+        if action == "activepieces_run":
+            from core.activepieces_gateway import resolve_and_execute
+            parts = (query or "").split("|", 1)
+            cap = parts[0].strip()
+            p_args = json.loads(parts[1]) if len(parts) > 1 and parts[1].strip().startswith("{") else {"query": parts[1] if len(parts) > 1 else ""}
+            return json.dumps(resolve_and_execute(cap, p_args), ensure_ascii=False)[:1500]
 
         if action == "analyze_data":
             from core.data_analytics import analyze_csv_file, analyze_numbers

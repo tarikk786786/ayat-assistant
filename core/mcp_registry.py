@@ -170,15 +170,59 @@ def _stdio_rpc_session(endpoint: str, calls: list[dict[str, Any]], timeout: floa
             proc.kill()
 
 
+def _remote_mcp_session(
+    transport: str,
+    endpoint: str,
+    tool_name: str | None = None,
+    arguments: dict[str, Any] | None = None,
+    timeout: float = 12.0,
+) -> dict[str, Any]:
+    """Connect to a remote Streamable HTTP or SSE MCP server via official mcp SDK."""
+    if not sdk_available():
+        return {"ok": False, "error": "Official 'mcp' Python SDK is not installed."}
+    import asyncio
+
+    async def _run() -> dict[str, Any]:
+        from mcp import ClientSession
+        if transport == "sse":
+            from mcp.client.sse import sse_client
+            ctx_mgr = sse_client(endpoint)
+        else:
+            from mcp.client.streamable_http import streamablehttp_client
+            ctx_mgr = streamablehttp_client(endpoint)
+        async with ctx_mgr as streams:
+            read_s, write_s = streams[0], streams[1]
+            async with ClientSession(read_s, write_s) as sess:
+                await sess.initialize()
+                if tool_name is None:
+                    res = await sess.list_tools()
+                    tools = [{"name": t.name, "description": t.description or ""} for t in (res.tools or [])]
+                    return {"ok": True, "tools": tools}
+                res = await sess.call_tool(tool_name, arguments or {})
+                content = [getattr(c, "text", str(c)) for c in (res.content or [])]
+                return {"ok": True, "result": {"content": content, "isError": bool(getattr(res, "isError", False))}}
+
+    try:
+        return asyncio.run(asyncio.wait_for(_run(), timeout=timeout))
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
 def list_server_tools(name: str, timeout: float = 10.0) -> dict[str, Any]:
-    """Initialize an approved STDIO MCP server and discover its real tools."""
+    """Initialize an approved STDIO, SSE, or Streamable-HTTP MCP server and list tools."""
     srv = next((s for s in list_servers() if s.get("name") == name), None)
     if not srv:
         return {"ok": False, "error": f"Server '{name}' not found"}
     if not srv.get("enabled") or not srv.get("approved"):
         return {"ok": False, "error": f"Server '{name}' is disabled or unapproved"}
-    if srv.get("transport") != "stdio":
-        return {"ok": False, "error": f"Live tool discovery currently supports stdio (got {srv.get('transport')})"}
+    tr = srv.get("transport", "stdio")
+    if tr in ("sse", "streamable-http"):
+        res = _remote_mcp_session(tr, srv["endpoint"], tool_name=None, timeout=timeout)
+        if res.get("ok"):
+            res["server"] = name
+        return res
+    if tr != "stdio":
+        return {"ok": False, "error": f"Unsupported transport: {tr}"}
 
     res = _stdio_rpc_session(srv["endpoint"], [{"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}], timeout=timeout)
     if not res.get("ok"):
@@ -191,14 +235,21 @@ def list_server_tools(name: str, timeout: float = 10.0) -> dict[str, Any]:
 
 
 def call_server_tool(name: str, tool_name: str, arguments: dict[str, Any] | None = None, timeout: float = 15.0) -> dict[str, Any]:
-    """Invoke a real tool on an approved STDIO MCP server and wrap untrusted output."""
+    """Invoke a real tool on an approved STDIO, SSE, or Streamable-HTTP MCP server."""
     from core.security_hub import wrap_untrusted
 
     srv = next((s for s in list_servers() if s.get("name") == name), None)
     if not srv or not srv.get("enabled") or not srv.get("approved"):
         return {"ok": False, "error": f"MCP server '{name}' unavailable or unapproved"}
-    if srv.get("transport") != "stdio":
-        return {"ok": False, "error": "Only stdio MCP execution is supported in this client"}
+    tr = srv.get("transport", "stdio")
+    if tr in ("sse", "streamable-http"):
+        res = _remote_mcp_session(tr, srv["endpoint"], tool_name=tool_name, arguments=arguments, timeout=timeout)
+        if res.get("ok"):
+            audit_event("mcp_tool_call", {"server": name, "tool": tool_name})
+            return {"ok": True, "server": name, "tool": tool_name, "wrapped": wrap_untrusted(f"mcp:{name}:{tool_name}", json.dumps(res["result"])), "result": res["result"]}
+        return res
+    if tr != "stdio":
+        return {"ok": False, "error": f"Unsupported MCP transport: {tr}"}
 
     req = {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": tool_name, "arguments": arguments or {}}}
     res = _stdio_rpc_session(srv["endpoint"], [req], timeout=timeout)
