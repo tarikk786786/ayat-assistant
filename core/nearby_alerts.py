@@ -314,6 +314,7 @@ def _db_conn():
 
 
 def _record_source_health(url: str, ok: bool, err: str = "") -> None:
+    con = None
     try:
         con = _db_conn()
         now = int(time.time())
@@ -330,9 +331,14 @@ def _record_source_health(url: str, ok: bool, err: str = "") -> None:
                 (url, "degraded", 0, 1, err[:200], err[:200]),
             )
         con.commit()
-        con.close()
     except Exception:
         pass
+    finally:
+        if con is not None:
+            try:
+                con.close()
+            except Exception:
+                pass
 
 
 def fetch_rsshub_route(route: str, limit: int = 5) -> dict[str, Any]:
@@ -355,6 +361,7 @@ def _store_awareness_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     newly_urgent: list[dict[str, Any]] = []
     if not items:
         return newly_urgent
+    con = None
     try:
         con = _db_conn()
         now = int(time.time())
@@ -376,13 +383,19 @@ def _store_awareness_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
             if urg >= 2:
                 newly_urgent.append({"hash_id": hid, "title": title, "url": it.get("url", "")})
         con.commit()
-        con.close()
     except Exception:
         pass
+    finally:
+        if con is not None:
+            try:
+                con.close()
+            except Exception:
+                pass
     return newly_urgent
 
 
 def list_awareness_items(unread_only: bool = False, limit: int = 25) -> list[dict[str, Any]]:
+    con = None
     try:
         con = _db_conn()
         q = "SELECT hash_id,tier,category,title,url,source,urgency,read_flag,fetched_at FROM awareness_items "
@@ -390,7 +403,6 @@ def list_awareness_items(unread_only: bool = False, limit: int = 25) -> list[dic
             q += "WHERE read_flag=0 "
         q += "ORDER BY urgency DESC, fetched_at DESC LIMIT ?"
         rows = con.execute(q, (limit,)).fetchall()
-        con.close()
         return [
             {
                 "hash_id": r[0], "tier": r[1], "category": r[2], "title": r[3],
@@ -400,18 +412,30 @@ def list_awareness_items(unread_only: bool = False, limit: int = 25) -> list[dic
         ]
     except Exception:
         return []
+    finally:
+        if con is not None:
+            try:
+                con.close()
+            except Exception:
+                pass
 
 
 def mark_all_awareness_read() -> dict[str, Any]:
+    con = None
     try:
         con = _db_conn()
         cur = con.execute("UPDATE awareness_items SET read_flag=1 WHERE read_flag=0")
         con.commit()
         cnt = cur.rowcount
-        con.close()
         return {"ok": True, "marked_read": cnt}
     except Exception as exc:
         return {"ok": False, "error": str(exc)}
+    finally:
+        if con is not None:
+            try:
+                con.close()
+            except Exception:
+                pass
 
 
 class AwarenessMonitor:
