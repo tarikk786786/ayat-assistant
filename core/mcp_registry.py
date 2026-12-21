@@ -212,5 +212,3 @@ def call_server_tool(name: str, tool_name: str, arguments: dict[str, Any] | None
             audit_event("mcp_tool_call", {"server": name, "tool": tool_name})
             return {"ok": True, "server": name, "tool": tool_name, "wrapped": wrap_untrusted(f"mcp:{name}:{tool_name}", json.dumps(result)), "result": result}
     return {"ok": False, "error": "No tools/call response from MCP server"}
-            return {"ok": sdk_available(), "status": "configured" if sdk_available() else "mcp_sdk_missing"}
-    return {"ok": False, "status": "not_found"}
