@@ -17,7 +17,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Callable
 
-from core.security_hub import audit_event, is_permitted, trigger_emergency_stop
+from core.security_hub import audit_event, is_emergency_stopped, is_permitted, trigger_emergency_stop
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 HISTORY_FILE = BASE_DIR / "memory" / "call_history.json"
@@ -183,6 +183,8 @@ class CallManager:
         video: bool = False,
     ) -> dict[str, Any]:
         with self._lock:
+            if is_emergency_stopped():
+                return {"ok": False, "error": "Emergency stop is active; calls are blocked."}
             if not is_permitted("mic_enabled") and direction == "incoming":
                 return {"ok": False, "error": "Microphone is disabled in Security & Permissions."}
             if self._state in _ACTIVE_STATES:
@@ -204,6 +206,8 @@ class CallManager:
 
     def accept_call(self, call_id: str | None = None) -> dict[str, Any]:
         with self._lock:
+            if is_emergency_stopped():
+                return {"ok": False, "error": "Emergency stop is active; cannot accept call."}
             if self._state not in (CallState.RINGING, CallState.CONNECTING, CallState.DIALING):
                 return {"ok": False, "error": f"Cannot accept from state {self._state.value}"}
             if call_id and call_id != self._call_id:
@@ -235,6 +239,8 @@ class CallManager:
 
     def unmute(self) -> dict[str, Any]:
         with self._lock:
+            if is_emergency_stopped():
+                return {"ok": False, "error": "Emergency stop is active; cannot unmute."}
             if self._state != CallState.MUTED:
                 return {"ok": False, "error": f"Cannot unmute in state {self._state.value}"}
             self._state = CallState.ACTIVE
@@ -251,6 +257,8 @@ class CallManager:
 
     def resume(self) -> dict[str, Any]:
         with self._lock:
+            if is_emergency_stopped():
+                return {"ok": False, "error": "Emergency stop is active; cannot resume call."}
             if self._state != CallState.ON_HOLD:
                 return {"ok": False, "error": f"Cannot resume in state {self._state.value}"}
             self._state = CallState.ACTIVE
@@ -267,6 +275,8 @@ class CallManager:
 
     def mark_connected(self) -> dict[str, Any]:
         with self._lock:
+            if is_emergency_stopped():
+                return {"ok": False, "error": "Emergency stop is active; cannot mark call connected."}
             if self._state in (CallState.CONNECTING, CallState.RECONNECTING, CallState.RINGING):
                 self._state = CallState.ACTIVE
                 if not self._connected_at:
@@ -400,7 +410,9 @@ def normalize_indian_phone(raw: str) -> str:
 
 
 def notify_by_call(event_type: str = "verified_alerts", reason: str = "AYAT notification", force: bool = False) -> dict[str, Any]:
-    """Initiate an authorized outbound call (Asterisk/Linphone + In-App WS) with ntfy fallback."""
+    """Initiate an authorized outbound call (LiveKit/Asterisk/Linphone + In-App WS) with ntfy fallback."""
+    if is_emergency_stopped():
+        return {"ok": False, "error": "Emergency stop is active; outbound calls and notifications are blocked."}
     policy = get_call_policy()
     is_emergency = event_type == "emergencies"
     if not force and not is_emergency:

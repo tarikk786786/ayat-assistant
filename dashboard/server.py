@@ -1349,7 +1349,11 @@ class DashboardServer:
                 return JSONResponse({"error": "Unauthorized"}, status_code=401)
             body = await req.json()
             from core.livekit_calling import issue_livekit_token
-            res = issue_livekit_token(str(body.get("device_id") or ""), str(body.get("room_name") or ""))
+            res = issue_livekit_token(
+                str(body.get("device_id") or ""),
+                str(body.get("room_name") or ""),
+                device_secret=str(body.get("device_secret") or ""),
+            )
             return JSONResponse(res, status_code=200 if res.get("ok") else 403)
 
         @app.post("/api/call/livekit/command")
@@ -1362,7 +1366,9 @@ class DashboardServer:
                 str(body.get("device_id") or ""),
                 str(body.get("nonce") or ""),
                 str(body.get("command") or ""),
-                approved=bool(body.get("approved", False)),
+                device_secret=str(body.get("device_secret") or ""),
+                args=body.get("args") if isinstance(body.get("args"), dict) else {},
+                approval_ticket=str(body.get("approval_ticket") or ""),
             )
             return JSONResponse(res, status_code=200 if res.get("ok") else 403)
 
