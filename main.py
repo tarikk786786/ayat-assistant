@@ -1097,6 +1097,8 @@ class JarvisLive:
         if not loop or not self.session:
             raise RuntimeError("the assistant is not connected")
         if name == "briefing":
+            if not get_brief_enabled():
+                return
             coro = self._send_startup_briefing(options)
         elif name == "checkin":
             coro = self._routine_checkin(options)
@@ -1108,7 +1110,8 @@ class JarvisLive:
 
     async def _routine_checkin(self, options: dict) -> None:
         """The proactive check-in, when the routine says the moment has come."""
-        if not self.session:
+        from core.voice_guard import get_personality_config
+        if not self.session or not get_personality_config()["proactive_checkins"]:
             return
         self._proactive.mark_triggered()
         try:
@@ -1591,7 +1594,8 @@ class JarvisLive:
             ),
         })
 
-        parts = [time_ctx, identity_ctx]
+        from core.voice_guard import build_personality_context
+        parts = [time_ctx, identity_ctx, build_personality_context()]
         if mem_str:
             parts.append(mem_str)
         parts.append(sys_prompt)
@@ -2456,6 +2460,8 @@ class JarvisLive:
                     shown on the UI content panel. Waits for turn_complete event
                     instead of a fixed sleep so there is no unnecessary gap.
         """
+        if not get_brief_enabled():
+            return
         memory   = load_memory()
         identity = memory.get("identity", {})
 
@@ -2712,7 +2718,8 @@ class JarvisLive:
         while True:
             await asyncio.sleep(60)   # evaluate once per minute
 
-            if not self.session or not self._awake:
+            from core.voice_guard import get_personality_config
+            if not self.session or not self._awake or not get_personality_config()["proactive_checkins"]:
                 continue
 
             with self._speaking_lock:

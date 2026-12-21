@@ -1,13 +1,13 @@
 {
   "recorded_at": 1797781733,
   "hashes": {
-    "main.py": "9211f3c71cbd4e9ce05fa5842ff4b455cdbf584f124a141249d7786470cf5ba9",
+    "main.py": "dc046c4c4a5f8a2e64397a5abfc1dc8139686787aac858b2ba2c7114045de37c",
     "core/gemini.py": "c31a0d01c2cf4dc2c2119dad39a7524095f506e5bb4eafd1cf2faf8d53bb227e",
     "core/llm_client.py": "54734db111f162db7fd87b21fceb0176e02e67daece4e755948cbafbb5f72ceb",
     "core/tasks/brain.py": "56641aaf705b4b0c2e2225eff7f88d69e4c7503a1824e45a4e33d341970fcfc5",
     "core/tasks/engine.py": "69743b53efba46fee0fcc8df98926c2ce7a7c3b8d1bef415dc59deaad4dae4d8",
     "providers/engine_pipeline.py": "405db2d3c4196b5c0c635e2bcb30c8b1cb93d1de17ab8bba9ac2efc77c3261ce"
   },
-  "note": "main.py hash updated after minimal 11-line non-brain phone audio transport hook",
+  "note": "Intentional minimal main.py change: connect saved Hub personality, briefing and proactive settings to the existing live session; no new brain.",
   "line_ending_normalized": "lf"
 }

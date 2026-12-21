@@ -337,15 +337,20 @@ def _save_flag(key: str, value) -> None:
 
 
 def get_brief_enabled() -> bool:
-    return load_api_keys().get("morning_brief_enabled", True)
+    # Preserve a legacy opt-out until the Hub/quick control explicitly changes it.
+    from core.voice_guard import get_personality_config
+    return bool(load_api_keys().get("morning_brief_enabled", True)) and bool(
+        get_personality_config().get("daily_briefing_enabled", True))
 
 
 @_locked
 def save_brief_enabled(enabled: bool) -> None:
     ensure_config_dir()
     data = _read_for_write()
-    data["morning_brief_enabled"] = enabled
+    data["morning_brief_enabled"] = bool(enabled)
     _write_config(data)
+    from core.voice_guard import update_personality_config
+    update_personality_config(daily_briefing_enabled=bool(enabled))
 
 
 # ── Audio devices ────────────────────────────────────────────────────────────

@@ -5,6 +5,9 @@ and official advisory discovery with permission gating, deduplication, and quiet
 from __future__ import annotations
 
 import json
+import os
+import tempfile
+import threading
 import re
 import time
 import urllib.parse
@@ -16,12 +19,15 @@ from core.security_hub import is_emergency_stopped, is_permitted
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 ALERTS_CFG_FILE = BASE_DIR / "config" / "nearby_alerts.json"
+_alerts_lock = threading.RLock()
+DEFAULT_SOURCES = ("weather", "news", "youtube", "instagram", "facebook", "rsshub")
 
 
 def get_alerts_config() -> dict[str, Any]:
     default = {
         "city": "Balasore",
         "country": "India",
+        "sources": list(DEFAULT_SOURCES),
         "quiet_start_hour": 23,
         "quiet_end_hour": 7,
         "seen_ids": [],
@@ -42,7 +48,24 @@ def get_alerts_config() -> dict[str, Any]:
 
 def save_alerts_config(cfg: dict[str, Any]) -> None:
     ALERTS_CFG_FILE.parent.mkdir(parents=True, exist_ok=True)
-    ALERTS_CFG_FILE.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    with _alerts_lock:
+        fd, tmp = tempfile.mkstemp(dir=ALERTS_CFG_FILE.parent, suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as out:
+                json.dump(cfg, out, indent=2)
+            os.replace(tmp, ALERTS_CFG_FILE)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+
+
+def update_alerts_selection(city: str, sources: list[str]) -> None:
+    if not city.strip() or not sources or not set(sources).issubset(DEFAULT_SOURCES):
+        raise ValueError("A city and at least one supported source are required.")
+    with _alerts_lock:
+        cfg = get_alerts_config()
+        cfg.update(city=city.strip(), sources=list(sources))
+        save_alerts_config(cfg)
 
 
 def in_quiet_hours(cfg: dict[str, Any] | None = None) -> bool:
@@ -151,8 +174,8 @@ def fetch_nearby_news_and_alerts(
     from core.discovery_engine import fetch_rss_feed, search_web_ddg
     from core.security_hub import wrap_untrusted
 
-    active = {s.lower() for s in sources} if sources is not None else {"weather", "news", "youtube", "instagram", "facebook"}
     cfg = get_alerts_config()
+    active = {str(s).lower() for s in (sources if sources is not None else cfg.get("sources", DEFAULT_SOURCES))} & set(DEFAULT_SOURCES)
     saved_city = str(cfg.get("city") or "").strip()
     target = (city or saved_city or detect_current_city_if_permitted() or "Balasore").strip()
     weather = fetch_city_weather(target) if "weather" in active else {"ok": False, "skipped": True}
@@ -203,7 +226,7 @@ def fetch_nearby_news_and_alerts(
 
     # 3. RSSHub configured routes (connected directly into awareness pipeline)
     rsshub_items: list[dict[str, str]] = []
-    rsshub_routes = list(cfg.get("rsshub_routes") or [])
+    rsshub_routes = list(cfg.get("rsshub_routes") or []) if "rsshub" in active else []
     for route in rsshub_routes[:5]:
         r_str = str(route or "").strip()
         if not r_str:
@@ -239,6 +262,16 @@ def fetch_nearby_news_and_alerts(
     if ig_items:
         sections.append("📸 INSTAGRAM:\n" + "\n".join(f"  • {it.get('title','')} — {it.get('url','')}" for it in ig_items))
 
+    if rsshub_items:
+        sections.append("RSSHUB:\n" + "\n".join(f"  • {item['title']} — {item['url']}" for item in rsshub_items))
+    counts = {"news": len(headlines), "youtube": len(yt_items), "facebook": len(fb_items),
+              "instagram": len(ig_items), "rsshub": len(rsshub_items)}
+    empty = [name for name, count in counts.items() if name in active and not count]
+    if "weather" in active and not weather.get("ok"):
+        empty.append("weather")
+    if empty:
+        sections.append("No verified live results returned: " + ", ".join(empty) +
+                        ". A source may be empty, unavailable or unconfigured.")
     digest = "\n\n".join(sections)
     # Persist deduplicated items to SQLite awareness store
     to_store: list[dict[str, Any]] = []
@@ -262,9 +295,10 @@ def fetch_nearby_news_and_alerts(
     new_urgent = _store_awareness_items(to_store)
 
     return {
-        "ok": True,
+        "ok": bool(weather.get("ok") or any(counts.values())),
         "city": target,
         "weather": weather,
+        "empty_or_unavailable_sources": empty,
         "headlines": headlines,
         "youtube": yt_items,
         "facebook": fb_items,
@@ -449,6 +483,8 @@ class AwarenessMonitor:
         self._stop_ev = threading.Event()
         self._last_sync = 0.0
         self._interval_sec = 900  # 15 minutes default
+        self._thread = None
+        self._sync_lock = threading.Lock()
 
     def status(self) -> dict[str, Any]:
         with self._lock:
@@ -461,16 +497,25 @@ class AwarenessMonitor:
                 "unread_count": len(list_awareness_items(unread_only=True, limit=100)),
             }
 
+    def set_interval(self, interval_sec: int) -> None:
+        with self._lock:
+            self._interval_sec = max(120, int(interval_sec))
+
     def start(self, interval_sec: int = 900) -> dict[str, Any]:
         import threading
         with self._lock:
             self._interval_sec = max(120, int(interval_sec))
             if self._running:
                 return {"ok": True, "already_running": True}
+            if self._thread is not None and self._thread.is_alive():
+                return {"ok": False, "error": "Previous monitor is stopping; retry shortly."}
+            if is_emergency_stopped():
+                return {"ok": False, "error": "Emergency stop active"}
             self._stop_ev.clear()
             self._paused = False
             self._running = True
-            threading.Thread(target=self._loop, name="ayat-awareness-mon", daemon=True).start()
+            self._thread = threading.Thread(target=self._loop, name="ayat-awareness-mon", daemon=True)
+            self._thread.start()
             return {"ok": True, "running": True}
 
     def pause(self) -> dict[str, Any]:
@@ -494,9 +539,17 @@ class AwarenessMonitor:
             return {"ok": False, "error": "Emergency stop active"}
         if not force and self._paused:
             return {"ok": False, "error": "Awareness monitor is paused"}
+        if not self._sync_lock.acquire(blocking=False):
+            return {"ok": False, "error": "Awareness sync already running"}
+        try:
+            return self._sync_once()
+        finally:
+            self._sync_lock.release()
+
+    def _sync_once(self) -> dict[str, Any]:
         res = fetch_nearby_news_and_alerts(limit=5)
         self._last_sync = time.time()
-        if res.get("new_urgent") and not in_quiet_hours():
+        if res.get("new_urgent") and not in_quiet_hours() and not is_emergency_stopped() and not self._paused and not self._stop_ev.is_set():
             try:
                 from core.ntfy_notifier import is_ntfy_configured, send_ntfy
                 if is_ntfy_configured():
@@ -504,7 +557,7 @@ class AwarenessMonitor:
                     send_ntfy(f"AYAT {res.get('city', 'Local')} Alert", top["title"], priority="high")
             except Exception:
                 pass
-        return {"ok": True, "city": res.get("city"), "added": len(res.get("headlines", [])) + len(res.get("rsshub", [])), "new_urgent": len(res.get("new_urgent", []))}
+        return {"ok": bool(res.get("ok")), "city": res.get("city"), "empty_or_unavailable_sources": res.get("empty_or_unavailable_sources", []), "added": len(res.get("headlines", [])) + len(res.get("rsshub", [])), "new_urgent": len(res.get("new_urgent", []))}
 
     def _loop(self) -> None:
         while not self._stop_ev.is_set():

@@ -23,7 +23,7 @@ VOICEPRINT_FILE = CONFIG_DIR / "owner_voiceprint.json"
 _lock = threading.RLock()
 
 PERSONALITY_MODES = ("affectionate", "cheerful", "playful", "caring", "serious")
-LANGUAGE_STYLES = ("hinglish_indian", "english_indian", "roman_urdu", "auto")
+
 
 from core.settings_service import (
     LANGUAGE_STYLE_LABELS,
@@ -34,6 +34,7 @@ from core.settings_service import (
     update_settings,
 )
 
+LANGUAGE_STYLES = tuple(LANGUAGE_STYLE_LABELS)
 DEFAULT_PERSONALITY: dict[str, Any] = default_settings()
 
 
@@ -54,7 +55,7 @@ def build_personality_context() -> str:
     return (
         f"[AYAT STYLE]\n"
         f"Current mood/tone: {cfg['mode']}. "
-        f"Preferred language style: {cfg['language_style']} "
+        f"Preferred language style: {LANGUAGE_STYLE_LABELS.get(cfg['language_style'], cfg['language_style'])}. "
         f"(use natural female Indian grammar, e.g., 'main kar rahi hoon'). "
         f"Response length: {cfg.get('response_length', 'balanced')}. "
         f"Reasoning depth: {cfg.get('reasoning_depth', 'smart')}. "

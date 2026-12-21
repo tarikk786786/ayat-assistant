@@ -7,6 +7,7 @@ All writes are thread-safe and atomic (temp file + os.replace).
 from __future__ import annotations
 
 import json
+import math
 import os
 import tempfile
 import threading
@@ -23,6 +24,9 @@ _listeners: list[Callable[[dict[str, Any]], None]] = []
 LANGUAGE_STYLE_LABELS: dict[str, str] = {
     "hinglish_indian": "Hinglish (Hindi + Urdu + English)",
     "roman_urdu": "Urdu & Hindi (Roman Hindustani)",
+    "hindi": "Hindi",
+    "urdu": "Urdu",
+    "hindustani": "Hindi & Urdu (Hindustani)",
     "english_indian": "English (Indian)",
     "auto": "Auto (Hindi & Urdu first)",
 }
@@ -87,16 +91,30 @@ def _validate_value(key: str, value: Any) -> Any:
     spec = SETTINGS_SCHEMA[key]
     expected = spec["type"]
     if expected is bool:
-        val = bool(value)
+        if isinstance(value, bool):
+            val = value
+        elif isinstance(value, str) and value.strip().lower() in ("true", "false"):
+            val = value.strip().lower() == "true"
+        else:
+            raise ValueError(f"'{key}' must be a Boolean (true/false)")
     elif expected is float:
-        val = float(value)
+        if isinstance(value, bool):
+            raise ValueError(f"'{key}' must be a finite number")
+        try:
+            val = float(value)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(f"'{key}' must be a finite number") from exc
+        if not math.isfinite(val):
+            raise ValueError(f"'{key}' must be a finite number")
         if "min" in spec and val < spec["min"]:
             val = float(spec["min"])
         if "max" in spec and val > spec["max"]:
             val = float(spec["max"])
         val = round(val, 2)
     else:
-        val = str(value).strip()
+        if not isinstance(value, str):
+            raise ValueError(f"'{key}' must be text")
+        val = value.strip()
     if "choices" in spec and val not in spec["choices"]:
         raise ValueError(f"Invalid value '{val}' for '{key}'; allowed: {spec['choices']}")
     return val

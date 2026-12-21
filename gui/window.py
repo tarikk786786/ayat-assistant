@@ -1206,6 +1206,21 @@ class MainWindow(QMainWindow):
         cpu, mem = snap["cpu"], snap["mem"]
         self._g_cpu.set_value(cpu, f"{cpu:.0f}%")
         self._g_mem.set_value(mem, f"{mem:.0f}%")
+        # The UI already has a sampled system snapshot: do not block it on psutil.
+        try:
+            from core.resource_governor import get_resource_policy
+            from core.voice_guard import get_personality_config
+            from core.nearby_alerts import AWARENESS_MONITOR
+            policy = get_resource_policy(get_personality_config()["resource_mode"],
+                snapshot={"system_cpu_pct": cpu, "system_ram_used_pct": mem,
+                          "system_ram_total_gb": psutil.virtual_memory().total / (1024 ** 3)})["policy"]
+            timer = self.hud._tmr
+            interval = max(16, round(1000 / policy["animation_fps"]))
+            if timer.interval() != interval:
+                timer.setInterval(interval)
+            AWARENESS_MONITOR.set_interval(policy["awareness_interval_sec"])
+        except Exception:
+            pass
 
         gpu = snap["gpu"]
         if gpu >= 0:
@@ -1375,7 +1390,7 @@ class MainWindow(QMainWindow):
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setSpacing(2)
         self._g_cpu = RingGauge("CPU")
-        self._g_mem = RingGauge("MEMORY")
+        self._g_mem = RingGauge("SYS RAM")
         self._g_gpu = RingGauge("GPU")
         self._g_disk = RingGauge("DISK")
         for i, g in enumerate((self._g_cpu, self._g_mem, self._g_gpu, self._g_disk)):
@@ -3073,7 +3088,7 @@ class MainWindow(QMainWindow):
     # ── Pop-ups: one at a time, always inside the window ─────────────────────
     _POPUP_TYPES = ("SetupOverlay", "CustomizeOverlay", "PluginManagerOverlay",
                     "AudioDeviceOverlay", "MemoryOverlay", "PluginSettingsOverlay",
-                    "RemoteKeyOverlay", "ProvidersOverlay", "AppearanceOverlay")
+                    "RemoteKeyOverlay", "ProvidersOverlay", "AppearanceOverlay", "AyatControlCenter")
 
     def _popups(self) -> list:
         cw = self.centralWidget()
@@ -3190,11 +3205,9 @@ class MainWindow(QMainWindow):
             ov = AyatControlCenter(parent=self.centralWidget())
             self._ayat_hub_overlay = ov
         elif ov.isVisible():
-            ov.hide()
+            ov._close()
             return
-        self._centre_overlay(ov)
-        ov.show()
-        ov.raise_()
+        self._show_popup(ov, ov._OW, ov._OH)
 
     def _toggle_compact_mode(self):
         if self.isFullScreen():

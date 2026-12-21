@@ -1,12 +1,14 @@
 """
 gui/ayat_hub.py — 18-section Native PyQt6 Control Center for AYAT.
 Every section has real interactive controls wired directly to core/ backends,
-lazy tab loading (<100 ms open), and thread-safe async workers so the UI never freezes.
+lazy section loading and bounded, thread-safe background workers.
 """
 from __future__ import annotations
 
 import json
-import threading
+from concurrent.futures import ThreadPoolExecutor
+import itertools
+import logging
 import urllib.parse
 import webbrowser
 from pathlib import Path
@@ -16,12 +18,15 @@ from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (
     QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel,
-    QLineEdit, QListWidget, QPushButton, QStackedWidget, QTextEdit,
+    QGridLayout, QLineEdit, QListWidget, QMessageBox, QPushButton, QScrollArea,
+    QSizePolicy, QSplitter, QStackedWidget, QTextEdit,
     QVBoxLayout, QWidget,
 )
 
 from gui.style import btn_css, hud_font, mono_font, scroll_css
 from gui.theme import C
+
+log = logging.getLogger(__name__)
 
 SECTIONS = [
     "1. Home & Companion",
@@ -47,9 +52,8 @@ SECTIONS = [
 
 class AyatControlCenter(QWidget):
     closed = pyqtSignal()
-    _nearby_sig = pyqtSignal(str, str, bool)
-    _async_sig = pyqtSignal(object, str)
-    _OW, _OH = 860, 600
+    _async_sig = pyqtSignal(int, object, str)
+    _OW, _OH = 1180, 780
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -59,6 +63,14 @@ class AyatControlCenter(QWidget):
         self._tab_builders: dict[int, Callable[[], QWidget]] = {}
         self._tab_built: set[int] = set()
         self._tab_loaded: set[int] = set()
+        self._failed_tabs: set[int] = set()
+        self._dev_mode = False
+        self._pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="AyatHubPool")
+        pool = self._pool
+        self.destroyed.connect(lambda *_: pool.shutdown(wait=False, cancel_futures=True))
+        self._jobs = {}
+        self._inflight = {}
+        self._job_ids = itertools.count(1)
         self._async_sig.connect(self._on_async_done)
 
         root = QVBoxLayout(self)
@@ -69,15 +81,26 @@ class AyatControlCenter(QWidget):
         title = QLabel("✦  AYAT CONTROL CENTER  ·  MADE BY TARIK")
         title.setFont(hud_font(12, QFont.Weight.Bold))
         title.setStyleSheet(f"color: {C.PRI}; background: transparent;")
-        hdr.addWidget(title)
-        hdr.addStretch()
+        title.setWordWrap(True)
+        hdr.addWidget(title, 1)
+        self._developer_toggle = QCheckBox("Diagnostics format")
+        self._developer_toggle.toggled.connect(self._set_developer_mode)
+        hdr.addWidget(self._developer_toggle)
         hdr.addWidget(self._btn("✕  CLOSE", self._close))
         root.addLayout(hdr)
 
-        body = QHBoxLayout()
-        body.setSpacing(10)
+        body = QSplitter(Qt.Orientation.Horizontal)
+        body.setChildrenCollapsible(False)
+        nav_panel = QWidget()
+        nav_layout = QVBoxLayout(nav_panel)
+        nav_layout.setContentsMargins(0, 0, 0, 0)
+        nav_layout.setSpacing(6)
+        self._section_search = self._inp("Find a section…")
+        nav_layout.addWidget(self._section_search)
         self._nav = QListWidget()
-        self._nav.setFixedWidth(215)
+        self._nav.setMinimumWidth(155)
+        self._nav.setMaximumWidth(300)
+        self._nav.setWordWrap(True)
         self._nav.setFont(hud_font(9))
         self._nav.setStyleSheet(
             f"QListWidget {{ background: #000b10; color: {C.TEXT_MED}; border: 1px solid {C.BORDER}; outline: none; }}"
@@ -86,11 +109,15 @@ class AyatControlCenter(QWidget):
         )
         for s in SECTIONS:
             self._nav.addItem(s)
-        body.addWidget(self._nav)
-
+        nav_layout.addWidget(self._nav, 1)
+        body.addWidget(nav_panel)
+        self._section_search.textChanged.connect(self._filter_sections)
         self._stack = QStackedWidget()
-        body.addWidget(self._stack, 1)
-        root.addLayout(body, 1)
+        self._stack.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
+        body.addWidget(self._stack)
+        body.setStretchFactor(1, 1)
+        body.setSizes([215, 700])
+        root.addWidget(body, 1)
 
         self._register_tabs()
         for _ in SECTIONS:
@@ -99,17 +126,40 @@ class AyatControlCenter(QWidget):
         self._nav.currentRowChanged.connect(self._on_tab_changed)
         self._nav.setCurrentRow(0)
 
-    def _on_async_done(self, target: object, text: str) -> None:
+    def _set_developer_mode(self, enabled: bool) -> None:
+        self._dev_mode = enabled
+
+    def _filter_sections(self, query: str) -> None:
+        query = query.strip().casefold()
+        for index, title in enumerate(SECTIONS):
+            self._nav.item(index).setHidden(query not in title.casefold())
+
+    def _on_async_done(self, job_id: int, value: object, error: str) -> None:
+        job = self._jobs.pop(job_id, None)
+        if job is None:
+            return
+        target, callback = job
+        self._inflight.pop(id(target), None)
         try:
-            if isinstance(target, QTextEdit):
-                target.setPlainText(text)
+            if error:
+                self._display(target, error)
+            elif callback is not None:
+                callback(value)
+            else:
+                target.setPlainText(self._format_human(value))
         except RuntimeError:
-            pass
+            log.debug("AYAT Hub result widget was closed", exc_info=True)
+        except Exception:
+            log.exception("AYAT Hub completion handler failed")
+            target.setPlainText("The operation finished, but its result could not be displayed.")
 
     def _format_human(self, val: object, indent: int = 0) -> str:
-        """Render dicts/lists as readable Label: Value lines instead of raw JSON."""
-        if getattr(self, "_dev_mode", False):
-            return val if isinstance(val, str) else json.dumps(val, indent=2, default=str, ensure_ascii=False)
+        """Readable results; raw JSON is opt-in via diagnostics format."""
+        if indent == 0:
+            from core.hub_support import redact_diagnostics
+            val = redact_diagnostics(val)
+        if self._dev_mode and not isinstance(val, str):
+            return json.dumps(val, indent=2, default=str, ensure_ascii=False)
         if isinstance(val, str):
             return val
         pad = "  " * indent
@@ -118,58 +168,85 @@ class AyatControlCenter(QWidget):
             for k, v in val.items():
                 label = str(k).replace("_", " ").title()
                 if isinstance(v, (dict, list)):
-                    nested = self._format_human(v, indent + 1)
-                    lines.append(f"{pad}{label}:\n{nested}")
+                    lines.append(f"{pad}{label}:\n{self._format_human(v, indent + 1)}")
                 elif isinstance(v, bool):
                     lines.append(f"{pad}{label}: {'Yes' if v else 'No'}")
                 else:
                     lines.append(f"{pad}{label}: {v}")
             return "\n".join(lines) or f"{pad}(empty)"
         if isinstance(val, list):
-            if not val:
-                return f"{pad}(none)"
-            return "\n".join(f"{pad}- {self._format_human(x, indent + 1).lstrip()}" for x in val[:30])
+            return "\n".join(f"{pad}- {self._format_human(x, indent + 1).lstrip()}" for x in val[:100]) or f"{pad}(none)"
         return f"{pad}{val}"
 
-    def _run_async(self, out: QTextEdit, fn: Callable[[], object], loading_msg: str = "Loading...", key: str = "") -> None:
-        from concurrent.futures import ThreadPoolExecutor
-        if not hasattr(self, "_pool"):
-            self._pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="AyatHubPool")
-            self._inflight: set[int | str] = set()
-        dedup = key or id(out)
-        if dedup in self._inflight:
-            out.setPlainText("Already running — please wait...")
-            return
-        self._inflight.add(dedup)
-        out.setPlainText(loading_msg)
+    def _display(self, target: QTextEdit, value: object) -> None:
+        target.setPlainText(self._format_human(value))
 
+    def _run_async(self, out: QTextEdit, fn: Callable[[], object], loading_msg: str = "Loading...", *, on_result=None) -> None:
+        # Only this Qt-thread method and the completion slot mutate job state.
+        if id(out) in self._inflight:
+            return
+        if len(self._jobs) >= 8:
+            out.setPlainText("AYAT Hub is busy. Wait for an existing operation to finish.")
+            return
+        job_id = next(self._job_ids)
+        self._jobs[job_id] = (out, on_result)
+        self._inflight[id(out)] = job_id
+        out.setPlainText(loading_msg)
+        # Worker executes only a backend function; it never reads a widget.
         def _work():
             try:
-                res = fn()
-                txt = self._format_human(res)
+                value, error = fn(), ""
             except Exception as exc:
-                txt = f"Error: {type(exc).__name__}: {exc}"
-            finally:
-                self._inflight.discard(dedup)
+                value, error = None, f"Error: {type(exc).__name__}: {exc}"
+                log.exception("AYAT Hub operation failed")
             try:
-                self._async_sig.emit(out, txt)
+                self._async_sig.emit(job_id, value, error)
             except RuntimeError:
                 pass
+        try:
+            self._pool.submit(_work)
+        except RuntimeError:
+            self._jobs.pop(job_id, None)
+            self._inflight.pop(id(out), None)
+            out.setPlainText("AYAT Hub is shutting down.")
 
-        self._pool.submit(_work)
+    def _confirm(self, title: str, detail: str) -> bool:
+        return QMessageBox.question(self, title, detail,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes
 
     def _ensure_tab_built(self, idx: int) -> None:
         if idx in self._tab_built or idx not in self._tab_builders:
             return
+        try:
+            page = self._tab_builders[idx]()
+            self._failed_tabs.discard(idx)
+        except Exception as exc:
+            self._failed_tabs.add(idx)
+            self._tab_loaders.pop(idx, None)
+            log.exception("AYAT Hub section %s failed to load", idx)
+            page, layout = self._page(SECTIONS[idx])
+            err = QLabel(f"This section could not be loaded: {type(exc).__name__}: {exc}")
+            err.setWordWrap(True)
+            layout.addWidget(err)
+            layout.addWidget(self._btn("RETRY SECTION", lambda: self._retry_tab(idx)))
+            layout.addStretch(1)
         self._tab_built.add(idx)
-        page = self._tab_builders[idx]()
         old = self._stack.widget(idx)
         self._stack.removeWidget(old)
         self._stack.insertWidget(idx, page)
         if old is not None:
             old.deleteLater()
 
+    def _retry_tab(self, idx: int) -> None:
+        self._tab_loaders.pop(idx, None)
+        self._tab_built.discard(idx)
+        self._tab_loaded.discard(idx)
+        self._on_tab_changed(idx)
+
     def _on_tab_changed(self, idx: int) -> None:
+        if idx < 0 or idx >= len(SECTIONS):
+            return
         self._ensure_tab_built(idx)
         self._stack.setCurrentIndex(idx)
         if idx not in self._tab_loaded and idx in self._tab_loaders:
@@ -177,7 +254,8 @@ class AyatControlCenter(QWidget):
             try:
                 self._tab_loaders[idx]()
             except Exception:
-                pass
+                self._tab_loaded.discard(idx)
+                log.exception("AYAT Hub section refresh failed")
 
     def _close(self):
         self.closed.emit()
@@ -185,10 +263,15 @@ class AyatControlCenter(QWidget):
 
     def _page(self, heading: str):
         w = QWidget()
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidget(w)
         l = QVBoxLayout(w)
         l.setContentsMargins(4, 2, 4, 2)
         l.setSpacing(6)
         lbl = QLabel(heading)
+        lbl.setWordWrap(True)
         lbl.setFont(hud_font(11, QFont.Weight.Bold))
         lbl.setStyleSheet(f"color: {C.WHITE}; background: transparent;")
         l.addWidget(lbl)
@@ -196,7 +279,7 @@ class AyatControlCenter(QWidget):
         sep.setFrameShape(QFrame.Shape.HLine)
         sep.setStyleSheet(f"color: {C.BORDER};")
         l.addWidget(sep)
-        return w, l
+        return scroll, l
 
     def _out(self, h: int = 190) -> QTextEdit:
         o = QTextEdit()
@@ -216,17 +299,53 @@ class AyatControlCenter(QWidget):
 
     def _btn(self, txt: str, cb) -> QPushButton:
         b = QPushButton(txt)
-        b.setFixedHeight(26)
+        b.setMinimumHeight(30)
+        b.setToolTip(txt)
         b.setStyleSheet(btn_css())
-        b.clicked.connect(cb)
+        def invoke(_checked=False):
+            try:
+                cb()
+            except Exception as exc:
+                log.exception("AYAT Hub control %s failed", txt)
+                QMessageBox.warning(self, "AYAT Hub", f"{txt} failed: {type(exc).__name__}: {exc}")
+        b.clicked.connect(invoke)
         return b
 
-    def _row(self, *widgets) -> QHBoxLayout:
-        r = QHBoxLayout()
-        r.setSpacing(6)
-        for w in widgets:
-            r.addWidget(w)
-        return r
+    def _row(self, *widgets) -> QGridLayout:
+        """Compact form rows; wrap large action groups instead of clipping them."""
+        layout = QGridLayout()
+        layout.setSpacing(6)
+        groups = []
+        i = 0
+        while i < len(widgets):
+            widget = widgets[i]
+            if isinstance(widget, QLabel) and i + 1 < len(widgets):
+                group = QVBoxLayout()
+                group.setSpacing(3)
+                widget.setWordWrap(True)
+                group.addWidget(widget)
+                field = widgets[i + 1]
+                if isinstance(field, QComboBox):
+                    field.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+                    field.setMinimumContentsLength(10)
+                group.addWidget(field)
+                groups.append(group)
+                i += 2
+            else:
+                groups.append(widget)
+                i += 1
+        for j, group in enumerate(groups):
+            row, col = divmod(j, 2)
+            if isinstance(group, QVBoxLayout):
+                layout.addLayout(group, row, col, 1, (2 if j == len(groups)-1 and col == 0 else 1))
+            else:
+                if isinstance(group, QComboBox):
+                    group.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+                    group.setMinimumContentsLength(10)
+                layout.addWidget(group, row, col, 1, (2 if j == len(groups)-1 and col == 0 else 1))
+        layout.setColumnStretch(0, 1)
+        layout.setColumnStretch(1, 1)
+        return layout
 
     def _register_tabs(self):
         def _t0():
@@ -255,20 +374,40 @@ class AyatControlCenter(QWidget):
             ):
                 rmode.addItem(rlbl, rk)
             rmode.setCurrentIndex(max(0, rmode.findData(cfg.get("resource_mode", "auto"))))
-            isl = QCheckBox("Islamic Greetings & Duas"); isl.setChecked(bool(cfg.get("islamic_greetings", True)))
+            isl = QCheckBox("Islamic Greetings && Duas"); isl.setChecked(bool(cfg.get("islamic_greetings", True)))
             pro = QCheckBox("Proactive Check-ins"); pro.setChecked(bool(cfg.get("proactive_checkins", True)))
-            brf = QCheckBox("Daily Local Briefing"); brf.setChecked(bool(cfg.get("daily_briefing_enabled", True)))
+            from memory.config_manager import get_brief_enabled, save_brief_enabled
+            brf = QCheckBox("Daily Local Briefing"); brf.setChecked(get_brief_enabled())
             o1 = self._out(120); o1.setPlainText(self._format_human(cfg))
             l.addLayout(self._row(QLabel("Mood:"), mood, QLabel("Language:"), lang))
             l.addLayout(self._row(QLabel("Length:"), rlen, QLabel("Reasoning:"), rdep))
             l.addLayout(self._row(QLabel("Resource Mode:"), rmode))
             l.addLayout(self._row(isl, pro, brf))
-            l.addWidget(self._btn("SAVE COMPANION SETTINGS", lambda: o1.setPlainText(self._format_human(update_personality_config(
-                mode=mood.currentData(), language_style=lang.currentData(),
-                response_length=rlen.currentText(), reasoning_depth=rdep.currentText(),
-                resource_mode=rmode.currentData(),
-                islamic_greetings=isl.isChecked(), proactive_checkins=pro.isChecked(),
-                daily_briefing_enabled=brf.isChecked())))))
+            def _save_companion():
+                update_personality_config(
+                    mode=mood.currentData(), language_style=lang.currentData(),
+                    response_length=rlen.currentText(), reasoning_depth=rdep.currentText(),
+                    resource_mode=rmode.currentData(),
+                    islamic_greetings=isl.isChecked(), proactive_checkins=pro.isChecked(),
+                )
+                save_brief_enabled(brf.isChecked())
+                from core.routines import desktop
+                desktop.set_builtin_enabled("briefing", brf.isChecked())
+                win = self.window()
+                if hasattr(win, "_update_brief_btn"):
+                    win._update_brief_btn(brf.isChecked())
+                self._display(o1, {"saved": True, "settings": get_personality_config(),
+                    "live_session": "Use Apply to live session to refresh voice instructions."})
+            def _apply_live():
+                cb = getattr(self.window(), "on_voice_change", None)
+                if not callable(cb):
+                    self._display(o1, "Saved settings will apply on the next live connection.")
+                    return
+                if self._confirm("Refresh live session", "Reconnect AYAT with saved settings? The current live conversation context may reset."):
+                    cb()
+                    self._display(o1, "Live session reconnect requested. Wait for the connection status.")
+            l.addLayout(self._row(self._btn("SAVE COMPANION SETTINGS", _save_companion),
+                self._btn("APPLY TO LIVE SESSION", _apply_live)))
             l.addWidget(o1, 1)
 
 
@@ -279,8 +418,11 @@ class AyatControlCenter(QWidget):
             p, l = self._page("Voice & Communication (Gemini Live + Kokoro hf_alpha/hf_beta)")
             from core.tts import KOKORO_INDIAN_VOICES, normalize_hinglish_urdu
             from core.voice_guard import get_personality_config, update_personality_config
+            from memory.config_manager import AVAILABLE_VOICES, get_voice, save_voice
             cfg = get_personality_config()
-            wake_in = self._inp("Wake phrase (e.g. Hey AYAT)"); wake_in.setText(cfg.get("wake_phrase", "Hey AYAT"))
+            live_voice = QComboBox(); live_voice.addItems(AVAILABLE_VOICES); live_voice.setCurrentText(get_voice())
+            wake_in = QLabel("Wake phrase: Hey AYAT (fixed by installed wake model)")
+            wake_in.setWordWrap(True)
             k_voice = QComboBox(); k_voice.addItems(list(KOKORO_INDIAN_VOICES))
             if cfg.get("kokoro_voice") in KOKORO_INDIAN_VOICES:
                 k_voice.setCurrentText(cfg.get("kokoro_voice"))
@@ -295,7 +437,7 @@ class AyatControlCenter(QWidget):
                 def _work():
                     from core.system_diagnostics import audio_devices_summary
                     from core.voice_guard import get_voice_status
-                    return {"voice": get_voice_status(), "kokoro_default": sel_voice, "speed": sel_speed, "audio": audio_devices_summary()}
+                    return {"voice": get_voice_status(), "saved_live_voice": get_voice(), "selected_kokoro_voice": sel_voice, "preview_speed": sel_speed, "audio": audio_devices_summary()}
                 self._run_async(o2, _work, "Checking audio devices & voice status...")
 
             def _v_save():
@@ -305,15 +447,25 @@ class AyatControlCenter(QWidget):
                     spd = 0.98
                 k_spd.setText(str(spd))
                 update_personality_config(
-                    wake_phrase=wake_in.text().strip() or "Hey AYAT",
+                    wake_phrase="Hey AYAT",
                     kokoro_voice=k_voice.currentText(),
                     tts_speed=spd,
                 )
+                changed = live_voice.currentText() != get_voice()
+                save_voice(live_voice.currentText())
+                if changed:
+                    cb = getattr(self.window(), "on_voice_change", None)
+                    if callable(cb):
+                        cb()
                 _v_ref()
 
             def _v_mute():
                 from core.voice_guard import emergency_mute_mic
-                emergency_mute_mic(); _v_ref()
+                emergency_mute_mic()
+                win = self.window()
+                if hasattr(win, "_set_muted"):
+                    win._set_muted(True, "Muted from AYAT Hub security controls.")
+                _v_ref()
 
             def _v_enroll():
                 def _work():
@@ -322,13 +474,13 @@ class AyatControlCenter(QWidget):
                 self._run_async(o2, _work, "Listening for 'Hey AYAT' (2.5 seconds)... Speak now!")
 
             def _v_preview():
+                v_name = k_voice.currentText()
+                try:
+                    spd = max(0.7, min(1.5, float(k_spd.text() or 0.98)))
+                except ValueError:
+                    spd = 0.98
                 def _work():
                     sample = normalize_hinglish_urdu("Assalamu Alaikum Tarik Jaan! Suniye, main Ayat bol rahi hoon, InshaAllah sab achha hoga.")
-                    v_name = k_voice.currentText()
-                    try:
-                        spd = max(0.7, min(1.5, float(k_spd.text() or 0.98)))
-                    except ValueError:
-                        spd = 0.98
                     try:
                         from core.tts import KokoroTTSEngine
                         eng = KokoroTTSEngine(voice=v_name, speed=spd)
@@ -358,8 +510,10 @@ class AyatControlCenter(QWidget):
                     return sample
                 self._run_async(o2, _work, "Synthesizing AYAT voice preview...")
 
-            l.addLayout(self._row(wake_in, self._btn("SAVE VOICE SETTINGS", _v_save)))
-            l.addLayout(self._row(QLabel("Kokoro:"), k_voice, QLabel("Speed:"), k_spd, self._btn("PREVIEW VOICE", _v_preview)))
+            l.addLayout(self._row(QLabel("Gemini Live voice:"), live_voice))
+            l.addWidget(wake_in)
+            l.addWidget(self._btn("SAVE VOICE SETTINGS", _v_save))
+            l.addLayout(self._row(QLabel("Kokoro preview / fallback:"), k_voice, QLabel("Speed:"), k_spd, self._btn("PREVIEW VOICE", _v_preview)))
             l.addLayout(self._row(self._btn("ENROLL 'HEY AYAT' (2.5s MIC)", _v_enroll), self._btn("REFRESH AUDIO", _v_ref), self._btn("EMERGENCY MUTE MIC", _v_mute)))
             l.addWidget(o2, 1); self._tab_loaders[1] = _v_ref
 
@@ -383,7 +537,7 @@ class AyatControlCenter(QWidget):
             def _cb_ref():
                 from core.security_hub import get_permissions
                 pm = get_permissions()
-                o4.setPlainText(json.dumps({k: pm[k] for k in ("browser_control_enabled", "screen_capture_enabled", "file_write_enabled", "camera_enabled", "emergency_stop_active")}, indent=2))
+                self._display(o4, {k: pm[k] for k in ("browser_control_enabled", "screen_capture_enabled", "file_write_enabled", "camera_enabled", "emergency_stop_active")})
             def _cb_tog(k):
                 from core.security_hub import get_permissions, set_permission
                 set_permission(k, not get_permissions().get(k, False)); _cb_ref()
@@ -439,7 +593,7 @@ class AyatControlCenter(QWidget):
             o6 = self._out()
             def _m_ref():
                 from memory.memory_manager import load_memory
-                o6.setPlainText(json.dumps(load_memory(), indent=2, ensure_ascii=False))
+                self._display(o6, load_memory())
             def _m_add():
                 from memory.memory_manager import remember
                 if mem_k.text().strip():
@@ -451,7 +605,7 @@ class AyatControlCenter(QWidget):
             def _m_forget():
                 from memory.memory_manager import load_memory, save_memory
                 k = mem_k.text().strip()
-                if k:
+                if k and self._confirm("Forget memory", f"Remove saved memory key {k!r}?"):
                     mem = load_memory()
                     for cat in list(mem.keys()):
                         if isinstance(mem[cat], dict):
@@ -460,7 +614,7 @@ class AyatControlCenter(QWidget):
             def _m_dedup():
                 from memory.memory_manager import deduplicate_memory
                 res = deduplicate_memory()
-                o6.setPlainText(json.dumps({"deduplication": res}, indent=2) + "\n\n" + json.dumps(__import__("memory.memory_manager", fromlist=["x"]).load_memory(), indent=2, ensure_ascii=False))
+                self._display(o6, {"deduplication": res, "memory": __import__("memory.memory_manager", fromlist=["x"]).load_memory()})
             def _m_exp():
                 from memory.memory_manager import export_memory
                 o6.setPlainText(f"Exported long-term memory to:\n{export_memory()}")
@@ -505,9 +659,9 @@ class AyatControlCenter(QWidget):
             o8 = self._out()
             l.addWidget(res_in)
             l.addLayout(self._row(
-                self._btn("GITHUB REPOS", lambda: self._run_async(o8, lambda: __import__("core.discovery_engine", fromlist=["x"]).search_github_repos(res_in.text().strip()), "Searching GitHub repositories...")),
-                self._btn("WEB SEARCH", lambda: self._run_async(o8, lambda: __import__("core.discovery_engine", fromlist=["x"]).search_web_ddg(res_in.text().strip()), "Searching DuckDuckGo...")),
-                self._btn("FETCH RSS", lambda: self._run_async(o8, lambda: __import__("core.discovery_engine", fromlist=["x"]).fetch_rss_feed(res_in.text().strip()), "Fetching RSS feed...")),
+                self._btn("GITHUB REPOS", lambda: self._run_async(o8, lambda value=res_in.text().strip(): __import__("core.discovery_engine", fromlist=["x"]).search_github_repos(value), "Searching GitHub repositories...")),
+                self._btn("WEB SEARCH", lambda: self._run_async(o8, lambda value=res_in.text().strip(): __import__("core.discovery_engine", fromlist=["x"]).search_web_ddg(value), "Searching DuckDuckGo...")),
+                self._btn("FETCH RSS", lambda: self._run_async(o8, lambda value=res_in.text().strip(): __import__("core.discovery_engine", fromlist=["x"]).fetch_rss_feed(value), "Fetching RSS feed...")),
             ))
             l.addWidget(o8, 1)
 
@@ -520,7 +674,7 @@ class AyatControlCenter(QWidget):
             o9 = self._out()
             l.addLayout(self._row(
                 mov_in,
-                self._btn("SEARCH MOVIES", lambda: self._run_async(o9, lambda: __import__("core.media_concierge", fromlist=["x"]).search_movies(mov_in.text().strip()), "Searching movies...")),
+                self._btn("SEARCH MOVIES", lambda: self._run_async(o9, lambda value=mov_in.text().strip(): __import__("core.media_concierge", fromlist=["x"]).search_movies(value), "Searching movies...")),
                 self._btn("JUSTWATCH", lambda: webbrowser.open(f"https://www.justwatch.com/in/search?q={urllib.parse.quote_plus(mov_in.text().strip())}")),
             ))
             l.addWidget(o9, 1)
@@ -540,10 +694,10 @@ class AyatControlCenter(QWidget):
                 if soc_body.text().strip():
                     add_draft("social", soc_tag.text().strip() or "general", soc_body.text().strip())
                     soc_body.clear()
-                o10.setPlainText(json.dumps(list_drafts(), indent=2))
+                self._display(o10, list_drafts())
             l.addLayout(self._row(soc_tag, soc_body))
-            l.addLayout(self._row(self._btn("MONITOR HASHTAG", _s_mon), self._btn("SAVE DRAFT", _s_draft), self._btn("LIST DRAFTS", lambda: o10.setPlainText(json.dumps(__import__("core.social_intelligence", fromlist=["x"]).list_drafts(), indent=2)))))
-            l.addWidget(o10, 1); self._tab_loaders[9] = lambda: o10.setPlainText(json.dumps(__import__("core.social_intelligence", fromlist=["x"]).list_drafts(), indent=2))
+            l.addLayout(self._row(self._btn("MONITOR HASHTAG", _s_mon), self._btn("SAVE DRAFT", _s_draft), self._btn("LIST DRAFTS", lambda: self._display(o10, __import__("core.social_intelligence", fromlist=["x"]).list_drafts()))))
+            l.addWidget(o10, 1); self._tab_loaders[9] = lambda: self._display(o10, __import__("core.social_intelligence", fromlist=["x"]).list_drafts())
 
             return p
 
@@ -554,9 +708,18 @@ class AyatControlCenter(QWidget):
             prov_box = QComboBox(); prov_box.addItems([x["key"] for x in PROVIDERS])
             tok_in = self._inp("Paste token/API key (stored locally, never shown)..."); tok_in.setEchoMode(QLineEdit.EchoMode.Password)
             o11 = self._out()
-            def _a_ref(): o11.setPlainText(json.dumps(get_account_statuses(), indent=2))
-            def _a_save(): set_account_token(prov_box.currentText(), tok_in.text()); tok_in.clear(); _a_ref()
-            def _a_rev(): revoke_account_token(prov_box.currentText()); _a_ref()
+            def _a_ref(): self._display(o11, get_account_statuses())
+            def _a_save():
+                value = tok_in.text().strip()
+                if not value:
+                    self._display(o11, "Enter a credential. Use Revoke to remove one."); return
+                res = set_account_token(prov_box.currentText(), value)
+                if res.get("ok"):
+                    tok_in.clear()
+                self._display(o11, {"result": res, "accounts": get_account_statuses()})
+            def _a_rev():
+                if self._confirm("Revoke credential", "Remove the selected stored account credential?"):
+                    self._display(o11, {"result": revoke_account_token(prov_box.currentText()), "accounts": get_account_statuses()})
             def _a_verify():
                 key = prov_box.currentText()
                 pid = next((x["id"] for x in PROVIDERS if x["key"] == key), "")
@@ -580,9 +743,18 @@ class AyatControlCenter(QWidget):
                 payload = {"call": CALL_MANAGER.snapshot(), "policy": _gcp(), "history_count": len(list_history()), "adapters": [a["label"] + (" [ON]" if a["enabled"] else " [OFF]") for a in get_telecom_adapters()]}
                 if extra is not None:
                     payload["action_result"] = extra
-                o12.setPlainText(json.dumps(payload, indent=2))
+                self._display(o12, payload)
+            def _show_pairing(res):
+                self._display(o12, res)
+                if isinstance(res, dict):
+                    values = [f"{key}: {res[key]}" for key in ("auto_login_url", "pairing_pin", "device_secret", "pairing_token") if res.get(key)]
+                    if values:
+                        QMessageBox.information(self, "Private pairing details — do not share", "\n".join(values))
             def _c_act(fn): _c_ref(fn())
             def _start_inapp_call():
+                from core.security_hub import is_emergency_stopped
+                if is_emergency_stopped():
+                    self._display(o12, "Emergency stop active."); return
                 win = self.window()
                 cb = getattr(win, "on_remote_clicked", None) if win is not None else None
                 key_info = cb() if callable(cb) else None
@@ -605,10 +777,13 @@ class AyatControlCenter(QWidget):
                     if pin:
                         res["pairing_pin"] = pin
                         res["auto_login_url"] = auto_url
-                    res["note"] = f"Open {auto_url} on your phone/browser to answer automatically."
+                    res["note"] = "Open the generated pairing URL on your phone/browser. This does not prove two-way media is connected."
                     return res
-                self._run_async(o12, _work, "Initiating AYAT In-App Call & generating pairing key...")
+                self._run_async(o12, _work, "Initiating AYAT In-App Call & generating pairing key...", on_result=_show_pairing)
             def _dial_tel():
+                from core.security_hub import is_emergency_stopped
+                if is_emergency_stopped():
+                    self._display(o12, "Emergency stop active."); return
                 import re as _re
                 raw = phone_in.text().strip()
                 clean = _re.sub(r"[^\d+]", "", raw)
@@ -617,7 +792,10 @@ class AyatControlCenter(QWidget):
                     return
                 save_call_policy({"default_phone": clean})
                 try:
-                    webbrowser.open(f"tel:{clean}")
+                    if not self._confirm("Open telephone dialer", f"Open the system dialer for {clean}? Carrier charges may apply."):
+                        return
+                    if not webbrowser.open(f"tel:{clean}"):
+                        _c_ref("No telephone handler accepted this request."); return
                     _c_ref(f"Launched Windows tel:{clean} dialer (via Windows Phone Link / default carrier handler). For two-way AI voice directly in AYAT, use OPEN WEB CALL UI.")
                 except Exception as exc:
                     _c_ref(f"Failed to launch tel:{clean}: {exc}")
@@ -653,15 +831,15 @@ class AyatControlCenter(QWidget):
                         pin = key_info[1] if isinstance(key_info, tuple) and len(key_info) >= 2 else ""
                         url = f"{proto}://127.0.0.1:{p_num}/auto-login?key={pin}" if pin else f"{proto}://127.0.0.1:{p_num}"
                         webbrowser.open(url)
-                        return f"Opened {url}" + (f" (Auto-paired PIN: {pin})" if pin else "")
+                        return "Opened local web call UI; wait for the connection status."
                     return f"Port {p_num} is not listening yet. Wait 5s after startup or click SETUP -> REMOTE CONTROL."
                 self._run_async(o12, _work, "Opening AYAT Web Call UI with auto-login...")
 
             l.addLayout(self._row(
-                self._btn("CALL HISTORY", lambda: o12.setPlainText(json.dumps(list_history(), indent=2))),
-                self._btn("CLEAR HISTORY", lambda: (clear_history(), _c_ref("cleared"))),
+                self._btn("CALL HISTORY", lambda: self._display(o12, list_history())),
+                self._btn("CLEAR HISTORY", lambda: (clear_history(), _c_ref("cleared")) if self._confirm("Clear history", "Permanently clear call history?") else None),
                 self._btn("OPEN WEB CALL UI", _open_web_call),
-                self._btn("ICE / WEBRTC", lambda: o12.setPlainText(json.dumps(__import__("core.telecom_adapters", fromlist=["x"]).get_ice_config(), indent=2))),
+                self._btn("ICE / WEBRTC", lambda: self._display(o12, __import__("core.telecom_adapters", fromlist=["x"]).get_ice_config())),
                 self._btn("REFRESH", lambda: _c_ref()),
             ))
             def _setup_asterisk():
@@ -669,7 +847,7 @@ class AyatControlCenter(QWidget):
                     from core.asterisk_bridge import setup_asterisk_config, ARI_CLIENT
                     res = setup_asterisk_config(enable=True)
                     res["status"] = ARI_CLIENT.get_status()
-                    res["wsl_install_cmd"] = "wsl -d Ubuntu -- bash /mnt/c/Users/tarik/.gemini/antigravity/scratch/ayat-assistant/config/asterisk/install_asterisk_wsl.sh"
+                    res["wsl_install_script"] = str(Path(__file__).resolve().parent.parent / "config/asterisk/install_asterisk_wsl.sh")
                     return res
                 self._run_async(o12, _work, "Generating Asterisk PBX + Linphone SIP configs...")
             def _test_ntfy():
@@ -677,12 +855,18 @@ class AyatControlCenter(QWidget):
                     from core.ntfy_notifier import send_ntfy
                     return send_ntfy("AYAT Test Alert", "Assalamu Alaikum Tarik! ntfy fallback is active.", priority="high")
                 self._run_async(o12, _work, "Sending ntfy push notification test...")
+            def _call_me():
+                from core.security_hub import is_emergency_stopped
+                if is_emergency_stopped():
+                    self._display(o12, "Emergency stop active."); return
+                if self._confirm("Call me now", "Trigger a configured call/notification adapter? Carrier/SIP charges may apply."):
+                    self._run_async(o12, lambda: __import__("core.call_manager", fromlist=["x"]).notify_by_call("verified_alerts", "Manual call from AYAT Hub", force=True), "Requesting configured call adapter…")
             l.addLayout(self._row(
                 self._btn("SETUP ASTERISK + LINPHONE", _setup_asterisk),
                 self._btn("ASTERISK STATUS", lambda: self._run_async(o12, lambda: __import__("core.asterisk_bridge", fromlist=["x"]).ARI_CLIENT.get_status(), "Checking Asterisk ARI & Linphone 1002...")),
-                self._btn("CALL ME NOW", lambda: self._run_async(o12, lambda: __import__("core.call_manager", fromlist=["x"]).notify_by_call("verified_alerts", "Manual call from AYAT Hub", force=True), "Calling Tarik via LiveKit/Asterisk/Web/ntfy...")),
+                self._btn("CALL ME NOW", _call_me),
                 self._btn("LIVEKIT STATUS", lambda: self._run_async(o12, lambda: __import__("core.livekit_calling", fromlist=["x"]).get_livekit_status(), "Checking LiveKit status...")),
-                self._btn("PAIR MOBILE", lambda: self._run_async(o12, lambda: __import__("core.livekit_calling", fromlist=["x"]).pair_mobile_device("Tarik Mobile", "android"), "Generating LiveKit mobile pairing token...")),
+                self._btn("REGISTER MOBILE (SETUP)", lambda: self._run_async(o12, lambda: __import__("core.livekit_calling", fromlist=["x"]).pair_mobile_device("Tarik Mobile", "android"), "Registering mobile device…", on_result=_show_pairing) if self._confirm("Register mobile device", "Create local mobile pairing credentials? This is not proof that LiveKit calling is connected.") else None),
                 self._btn("TEST NTFY FALLBACK", _test_ntfy),
             ))
             l.addWidget(o12, 1); self._tab_loaders[11] = _c_ref
@@ -691,94 +875,102 @@ class AyatControlCenter(QWidget):
 
         def _t12():
             # 13. Nearby Information & Alerts
-            p, l = self._page("Nearby Info & Alerts (Weather + Google News + YouTube + Instagram)")
-            from core.nearby_alerts import get_alerts_config
-            city_in = self._inp("City (e.g. Kolkata, Delhi, Mumbai)...")
-            city_in.setText(get_alerts_config().get("city", "Kolkata"))
-            s_w = QCheckBox("Weather"); s_w.setChecked(True)
-            s_n = QCheckBox("Google News"); s_n.setChecked(True)
-            s_y = QCheckBox("YouTube"); s_y.setChecked(True)
-            s_i = QCheckBox("Instagram"); s_i.setChecked(True)
+            p, l = self._page("Nearby Info & Alerts")
+            from core.nearby_alerts import AWARENESS_MONITOR, DEFAULT_SOURCES, get_alerts_config, update_alerts_selection
+            from core.security_hub import is_emergency_stopped
+            city_in = self._inp("City (e.g. Balasore, Bhubaneswar)")
+            saved_alerts = get_alerts_config()
+            city_in.setText(saved_alerts.get("city") or "Balasore")
+            sources = {}
+            for key, label in (("weather", "Weather"), ("news", "Google News"),
+                               ("youtube", "YouTube"), ("instagram", "Instagram"),
+                               ("facebook", "Facebook"), ("rsshub", "Configured RSSHub")):
+                cb = QCheckBox(label); cb.setChecked(key in saved_alerts.get("sources", DEFAULT_SOURCES)); sources[key] = cb
             o13 = self._out()
-            o13.setPlainText("Click FETCH or open this tab to load live nearby news, weather, YouTube & Instagram updates...")
-            def _on_nearby_loaded(city_name: str, txt: str, push_hud: bool):
-                try:
-                    o13.setPlainText(txt)
-                    if push_hud and self.window() is not None and hasattr(self.window(), "_content_sig"):
-                        self.window()._content_sig.emit(f"NEWS — {city_name} Nearby & Alerts", txt)
-                except RuntimeError:
-                    pass
-            self._nearby_sig.connect(_on_nearby_loaded)
-
+            def _status():
+                self._run_async(o13, AWARENESS_MONITOR.status, "Loading monitor status…")
             def _nb_go(push_hud=False):
-                from core.nearby_alerts import fetch_nearby_news_and_alerts, save_alerts_config
-                c = city_in.text().strip() or "Kolkata"
-                selected = [
-                    name for name, cb in (
-                        ("weather", s_w),
-                        ("news", s_n),
-                        ("youtube", s_y),
-                        ("instagram", s_i),
-                    ) if cb.isChecked()
-                ]
-                if not selected:
-                    o13.setPlainText("Select at least one source (Weather, Google News, YouTube, Instagram).")
+                from core.nearby_alerts import fetch_nearby_news_and_alerts
+                c = city_in.text().strip()
+                selected = [key for key, cb in sources.items() if cb.isChecked()]
+                if not c or not selected:
+                    self._display(o13, "Enter a city and select at least one source.")
                     return
-                ac = get_alerts_config(); ac["city"] = c; save_alerts_config(ac)
-                o13.setPlainText(f"Loading live nearby news & alerts for {c}...")
+                if is_emergency_stopped():
+                    self._display(o13, "Emergency stop active.")
+                    return
                 def _work():
-                    try:
-                        res = fetch_nearby_news_and_alerts(c, sources=selected)
-                        txt = res.get("digest") or json.dumps(res, indent=2)
-                    except Exception as exc:
-                        txt = f"Failed to load nearby news & alerts for {c}: {exc}"
-                    try:
-                        self._nearby_sig.emit(c, txt, bool(push_hud))
-                    except RuntimeError:
-                        pass
-                threading.Thread(target=_work, daemon=True, name="AyatNearbyWorker").start()
-            l.addLayout(self._row(s_w, s_n, s_y, s_i))
+                    update_alerts_selection(c, selected)
+                    return fetch_nearby_news_and_alerts(c, sources=selected)
+                def _done(res):
+                    txt = res.get("digest") or f"No live results returned for {c}. Check sources, connectivity and provider status."
+                    self._display(o13, txt)
+                    if push_hud and hasattr(self.window(), "_content_sig"):
+                        self.window()._content_sig.emit(f"NEWS — {c} Nearby & Alerts", txt)
+                self._run_async(o13, _work, f"Fetching selected sources for {c}…", on_result=_done)
+            def _start():
+                if is_emergency_stopped():
+                    self._display(o13, "Emergency stop active."); return
+                c = city_in.text().strip()
+                selected = [key for key, cb in sources.items() if cb.isChecked()]
+                if not c or not selected:
+                    self._display(o13, "Enter a city and select at least one source."); return
+                from core.resource_governor import get_resource_policy
+                from core.voice_guard import get_personality_config
+                def _work():
+                    update_alerts_selection(c, selected)
+                    return AWARENESS_MONITOR.start(get_resource_policy(get_personality_config()["resource_mode"])["policy"]["awareness_interval_sec"])
+                self._run_async(o13, _work, "Starting awareness monitor…")
+            l.addLayout(self._row(*sources.values()))
             l.addLayout(self._row(city_in, self._btn("FETCH NEARBY", lambda: _nb_go(False)), self._btn("SHOW IN HUD NEWS", lambda: _nb_go(True))))
             l.addLayout(self._row(
-                self._btn("START MONITOR", lambda: o13.setPlainText(json.dumps(__import__("core.nearby_alerts", fromlist=["x"]).AWARENESS_MONITOR.start(), indent=2))),
-                self._btn("PAUSE MONITOR", lambda: o13.setPlainText(json.dumps(__import__("core.nearby_alerts", fromlist=["x"]).AWARENESS_MONITOR.pause(), indent=2))),
-                self._btn("SYNC NOW", lambda: self._run_async(o13, lambda: __import__("core.nearby_alerts", fromlist=["x"]).AWARENESS_MONITOR.sync_now(), "Syncing hyperlocal awareness & alerts...")),
-                self._btn("UNREAD FEED", lambda: o13.setPlainText(json.dumps(__import__("core.nearby_alerts", fromlist=["x"]).list_awareness_items(unread_only=True), indent=2))),
-                self._btn("MONITOR STATUS", lambda: o13.setPlainText(json.dumps(__import__("core.nearby_alerts", fromlist=["x"]).AWARENESS_MONITOR.status(), indent=2))),
-                self._btn("MARK ALL READ", lambda: o13.setPlainText(json.dumps(__import__("core.nearby_alerts", fromlist=["x"]).mark_all_awareness_read(), indent=2))),
+                self._btn("START MONITOR", _start),
+                self._btn("PAUSE MONITOR", lambda: self._display(o13, AWARENESS_MONITOR.pause())),
+                self._btn("RESUME MONITOR", lambda: self._display(o13, AWARENESS_MONITOR.resume())),
+                self._btn("STOP MONITOR", lambda: self._display(o13, AWARENESS_MONITOR.stop())),
+                self._btn("SYNC NOW", lambda: self._run_async(o13, AWARENESS_MONITOR.sync_now, "Syncing selected-city awareness…")),
+                self._btn("UNREAD FEED", lambda: self._run_async(o13, lambda: __import__("core.nearby_alerts", fromlist=["x"]).list_awareness_items(unread_only=True))),
+                self._btn("MONITOR STATUS", _status),
+                self._btn("MARK ALL READ", lambda: self._run_async(o13, lambda: __import__("core.nearby_alerts", fromlist=["x"]).mark_all_awareness_read())),
             ))
-            l.addWidget(o13, 1); self._tab_loaders[12] = lambda: _nb_go(False)
+            l.addWidget(o13, 1); self._tab_loaders[12] = _status
 
             return p
 
         def _t13():
             # 14. Tools, MCP & Worldwide API Hub
             p, l = self._page("Tools, MCP & Worldwide API Hub")
-            m_name = self._inp("MCP Name or API search query..."); m_ep = self._inp("MCP Command/URL (e.g. npx -y @modelcontextprotocol/server-github)")
+            m_name = self._inp("MCP Name or API search query..."); m_ep = self._inp("MCP command or URL")
+            transport = QComboBox(); transport.addItems(["stdio", "streamable-http", "sse"])
             o14 = self._out()
             def _m_ref2():
                 q = m_name.text().strip()
                 self._run_async(o14, lambda: {"sdk_installed": __import__("core.mcp_registry", fromlist=["x"]).sdk_available(), "mcp_servers": __import__("core.mcp_registry", fromlist=["x"]).list_servers(), "top_apis": __import__("core.api_hub", fromlist=["x"]).search_apis(q, limit=8)}, "Querying API Hub & MCP registry...")
             def _m_add2():
                 from core.mcp_registry import register_server
-                register_server(m_name.text().strip(), "stdio", m_ep.text().strip(), approved=True); _m_ref2()
+                name, endpoint, kind = m_name.text().strip(), m_ep.text().strip(), transport.currentText()
+                if not name or not endpoint:
+                    self._display(o14, "Enter a server name and endpoint."); return
+                if self._confirm("Trust MCP server?", "Only approve a server you trust. MCP tools can access your data or execute commands. Register and enable this server?"):
+                    self._display(o14, register_server(name, kind, endpoint, approved=True))
             def _m_hc():
                 nm = m_name.text().strip()
                 self._run_async(o14, lambda: __import__("core.mcp_registry", fromlist=["x"]).health_check_server(nm), f"Checking MCP server '{nm}'...")
             def _m_del():
                 from core.mcp_registry import remove_server
-                remove_server(m_name.text().strip()); _m_ref2()
+                if self._confirm("Remove MCP", "Remove the selected server from the registry?"):
+                    self._display(o14, remove_server(m_name.text().strip()))
             def _api_sync():
                 self._run_async(o14, lambda: __import__("core.api_hub", fromlist=["x"]).sync_worldwide_apis(force=True), "Syncing worldwide public API catalog...")
-            l.addLayout(self._row(m_name, m_ep))
+            l.addLayout(self._row(m_name, m_ep, QLabel("MCP transport:"), transport))
             l.addLayout(self._row(
                 self._btn("REGISTER MCP", _m_add2),
                 self._btn("HEALTH CHECK", _m_hc),
-                self._btn("MCP TOOLS", lambda: self._run_async(o14, lambda: __import__("core.mcp_registry", fromlist=["x"]).list_server_tools(m_name.text().strip() or "activepieces"), "Discovering MCP tools...")),
+                self._btn("MCP TOOLS", lambda: self._run_async(o14, lambda value=m_name.text().strip() or "activepieces": __import__("core.mcp_registry", fromlist=["x"]).list_server_tools(value), "Discovering MCP tools...")),
                 self._btn("REMOVE MCP", _m_del),
                 self._btn("ACTIVEPIECES", lambda: self._run_async(o14, lambda: __import__("core.activepieces_gateway", fromlist=["x"]).get_gateway_status(), "Checking Activepieces CE Gateway...")),
                 self._btn("DISCOVER AP", lambda: self._run_async(o14, lambda: __import__("core.activepieces_gateway", fromlist=["x"]).discover_activepieces_tools(), "Discovering Activepieces MCP tools...")),
-                self._btn("AP COMPOSE", lambda: o14.setPlainText(json.dumps(__import__("core.activepieces_gateway", fromlist=["x"]).generate_activepieces_docker_compose(), indent=2))),
+                self._btn("AP COMPOSE", lambda: self._display(o14, __import__("core.activepieces_gateway", fromlist=["x"]).generate_activepieces_docker_compose())),
                 self._btn("SYNC WORLD APIS", _api_sync),
                 self._btn("MY GITHUB", lambda: self._run_async(o14, lambda: __import__("core.dev_integrations", fromlist=["x"]).github_user_repos(), "Fetching GitHub repositories...")),
                 self._btn("MY VERCEL", lambda: self._run_async(o14, lambda: __import__("core.dev_integrations", fromlist=["x"]).vercel_list_projects(), "Fetching Vercel projects...")),
@@ -799,14 +991,14 @@ class AyatControlCenter(QWidget):
             l.addLayout(self._row(
                 mb_box,
                 self._btn("BRAIN STATUS", _b_dash),
-                self._btn("TEST PROVIDER", lambda: self._run_async(o15, lambda: __import__("core.multi_brain", fromlist=["x"]).discover_provider_models(mb_box.currentText()), f"Testing & discovering {mb_box.currentText()} models...")),
+                self._btn("TEST PROVIDER", lambda: self._run_async(o15, lambda value=mb_box.currentText(): __import__("core.multi_brain", fromlist=["x"]).discover_provider_models(value), f"Testing & discovering {mb_box.currentText()} models...")),
                 self._btn("DISCOVER UPGRADES", lambda: self._run_async(o15, lambda: __import__("core.continuous_discovery", fromlist=["x"]).run_discovery_sweep(True), "Running open-source & model discovery sweep...")),
-                self._btn("RUN OODA", lambda: self._run_async(o15, lambda: __import__("core.ooda_improver", fromlist=["x"]).run_ooda_cycle(True), "Running OODA self-improvement evaluation...")),
+                self._btn("EVALUATE OODA (NO UPGRADE)", lambda: self._run_async(o15, lambda: __import__("core.ooda_improver", fromlist=["x"]).run_ooda_cycle(False), "Running OODA self-improvement evaluation...")),
             ))
             l.addLayout(self._row(
                 self._btn("SCORECARD & STATUS", lambda: self._run_async(o15, lambda: __import__("core.improvement_controller", fromlist=["x"]).IMPROVEMENT_CONTROLLER.status(), "Computing evidence-based Quality Scorecard...")),
-                self._btn("START MONITOR", lambda: o15.setPlainText(json.dumps(__import__("core.improvement_controller", fromlist=["x"]).IMPROVEMENT_CONTROLLER.start(), indent=2))),
-                self._btn("PAUSE MONITOR", lambda: o15.setPlainText(json.dumps(__import__("core.improvement_controller", fromlist=["x"]).IMPROVEMENT_CONTROLLER.pause(), indent=2))),
+                self._btn("START MONITOR", lambda: self._display(o15, __import__("core.improvement_controller", fromlist=["x"]).IMPROVEMENT_CONTROLLER.start())),
+                self._btn("PAUSE MONITOR", lambda: self._display(o15, __import__("core.improvement_controller", fromlist=["x"]).IMPROVEMENT_CONTROLLER.pause())),
                 self._btn("HEALTH CHECK", lambda: self._run_async(o15, lambda: __import__("core.improvement_controller", fromlist=["x"]).IMPROVEMENT_CONTROLLER.run_health_check_now(), "Running resource-guarded health check...")),
             ))
             l.addWidget(o15, 1); self._tab_loaders[14] = _b_dash
@@ -837,11 +1029,17 @@ class AyatControlCenter(QWidget):
             p, l = self._page("System Diagnostics (Live RAM / CPU / Disk / Deps)")
             o17 = self._out()
             def _d_ref():
-                self._run_async(o17, lambda: __import__("core.system_diagnostics", fromlist=["x"]).full_diagnostics(), "Measuring CPU, RAM, storage, audio & dependencies...")
+                def _measure():
+                    from core.resource_governor import get_resource_policy
+                    from core.voice_guard import get_personality_config
+                    from core.system_diagnostics import full_diagnostics
+                    return {"resources": get_resource_policy(get_personality_config()["resource_mode"]),
+                            "diagnostics": full_diagnostics()}
+                self._run_async(o17, _measure, "Measuring CPU, RAM, storage, audio & dependencies...")
             l.addLayout(self._row(
                 self._btn("MEASURE DIAGNOSTICS", _d_ref),
                 self._btn("RUN SYSTEM DOCTOR", lambda: self._run_async(o17, lambda: __import__("core.system_diagnostics", fromlist=["x"]).run_system_doctor(), "Running integrated System Doctor (SQLite, ports, ARI, brain)...")),
-                self._btn("PRUNE OLD BACKUPS", lambda: self._run_async(o17, lambda: __import__("core.system_diagnostics", fromlist=["x"]).prune_storage(), "Pruning old backups...")),
+                self._btn("PRUNE OLD BACKUPS", lambda: self._run_async(o17, lambda: __import__("core.system_diagnostics", fromlist=["x"]).prune_storage(), "Pruning old backups...") if self._confirm("Prune backups", "Delete backups past retention limits?") else None),
             ))
             l.addWidget(o17, 1); self._tab_loaders[16] = _d_ref
 
@@ -860,6 +1058,8 @@ class AyatControlCenter(QWidget):
                     return bm.validate_backup(bks[0]["path"]) if bks else {"error": "No backups"}
                 self._run_async(o18, _work, "Validating latest backup archive...")
             def _b_res():
+                if not self._confirm("Restore backup", "Restore the latest backup and overwrite current data?"):
+                    return
                 def _work():
                     bm = __import__("core.backup_manager", fromlist=["x"])
                     bks = bm.list_backups()

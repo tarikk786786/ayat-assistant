@@ -80,7 +80,14 @@ def check_dependencies() -> dict[str, bool]:
         "mcp": "mcp",
         "pip-audit": "pip_audit",
     }
-    return {label: (importlib.util.find_spec(mod) is not None) for label, mod in pkgs.items()}
+    result = {}
+    for label, mod in pkgs.items():
+        try:
+            result[label] = importlib.util.find_spec(mod) is not None
+        except (ImportError, AttributeError, ValueError):
+            # find_spec("parent.child") raises if the optional parent is missing.
+            result[label] = False
+    return result
 
 
 def audio_devices_summary() -> dict[str, Any]:

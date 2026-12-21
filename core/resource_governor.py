@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 from typing import Any
 
 import psutil
@@ -16,22 +17,36 @@ import psutil
 MODES = ("ultra_low_power", "lightweight", "balanced", "performance", "auto", "normal", "low_power", "critical_memory")
 
 
+_sample_lock = threading.Lock()
+_previous_cpu: dict[tuple[int, float], tuple[float, float]] = {}
+
+
 def _ayat_process_tree_usage() -> tuple[float, float, int]:
     """Return (ram_mb, cpu_pct, process_count) for AYAT and its child processes."""
     try:
-        root = psutil.Process(os.getpid())
-        procs = [root] + root.children(recursive=True)
-        ram_bytes = 0
-        cpu_sum = 0.0
-        for p in procs:
-            try:
-                ram_bytes += p.memory_info().rss
-                cpu_sum += p.cpu_percent(interval=None)
-            except (psutil.NoSuchProcess, psutil.AccessDenied):
-                continue
-        return round(ram_bytes / (1024 * 1024), 2), round(cpu_sum, 1), len(procs)
+        with _sample_lock:
+            root = psutil.Process(os.getpid())
+            procs = [root] + root.children(recursive=True)
+            ram_bytes, cpu_sum = 0, 0.0
+            now = time.monotonic()
+            current = {}
+            for p in procs:
+                try:
+                    ram_bytes += p.memory_info().rss
+                    key = (p.pid, p.create_time())
+                    times = p.cpu_times()
+                    total = times.user + times.system
+                    prior = _previous_cpu.get(key)
+                    if prior and now - prior[0] >= 0.01:
+                        cpu_sum += max(0.0, (total - prior[1]) / (now - prior[0]) * 100)
+                    current[key] = (now, total)
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    continue
+            _previous_cpu.clear()
+            _previous_cpu.update(current)
+            return round(ram_bytes / (1024 * 1024), 2), round(cpu_sum, 1), len(current)
     except Exception:
-        return 0.0, 0.0, 1
+        return 0.0, 0.0, 0
 
 
 def get_resource_snapshot() -> dict[str, Any]:
@@ -60,15 +75,15 @@ def determine_resource_mode(snapshot: dict[str, Any] | None = None) -> str:
     cpu = float(snap.get("system_cpu_pct", snap.get("cpu_pct", 0.0)))
     if ram >= 92.0:
         return "ultra_low_power"
-    if ram >= 85.0 or cpu >= 80.0:
+    if ram >= 85.0 or cpu >= 80.0 or (0 < float(snap.get("system_ram_total_gb", 0)) <= 8.5):
         return "lightweight"
     if ram >= 75.0 or cpu >= 60.0:
         return "balanced"
     return "performance"
 
 
-def get_resource_policy(mode: str | None = None) -> dict[str, Any]:
-    snap = get_resource_snapshot()
+def get_resource_policy(mode: str | None = None, *, snapshot: dict[str, Any] | None = None) -> dict[str, Any]:
+    snap = snapshot if snapshot is not None else get_resource_snapshot()
     raw_mode = (mode or "auto").strip().lower()
     if raw_mode == "auto" or raw_mode not in MODES:
         m = determine_resource_mode(snap)
