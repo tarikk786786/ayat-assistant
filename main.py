@@ -1109,28 +1109,77 @@ class JarvisLive:
         asyncio.run_coroutine_threadsafe(coro, loop)
 
     async def _routine_checkin(self, options: dict) -> None:
-        """The proactive check-in, when the routine says the moment has come."""
+        """Use the existing idle routine: contextual policy, then the same Live voice."""
+        from core.security_hub import is_emergency_stopped
         from core.voice_guard import get_personality_config
-        if not self.session or not get_personality_config()["proactive_checkins"]:
+        from core import life_intelligence
+        if not self._routine_ready() or is_emergency_stopped() or self.ui.muted:
+            return
+        cfg = get_personality_config()
+        if not cfg["proactive_checkins"]:
+            return
+        session = self.session
+        if getattr(self, "_life_advisory_session", None) is session:
             return
         self._proactive.mark_triggered()
+        if cfg["life_intelligence_enabled"]:
+            def quiet():
+                engine = getattr(self, "_routines", None)
+                return bool(engine and engine.in_quiet(engine.local_dt(time.time())))
+            decision = None
+            dispatched = False
+            try:
+                decision = await asyncio.to_thread(life_intelligence.reserve_next,
+                    ready=self._routine_ready(), idle_seconds=time.monotonic() - self._last_user_speech,
+                    routine_quiet=quiet())
+                if decision is None:
+                    return
+                if (self.session is not session or not self._routine_ready() or self.ui.muted
+                        or is_emergency_stopped() or quiet()
+                        or time.monotonic() - self._last_user_speech < 90):
+                    await asyncio.to_thread(life_intelligence.finish_offer, decision, "cancelled_before_send")
+                    return
+                if not await asyncio.to_thread(life_intelligence.still_relevant, decision,
+                        ready=self._routine_ready(), idle_seconds=time.monotonic() - self._last_user_speech,
+                        routine_quiet=quiet()):
+                    await asyncio.to_thread(life_intelligence.finish_offer, decision, "cancelled_before_send")
+                    return
+                if (self.session is not session or not self._routine_ready() or self.ui.muted
+                        or is_emergency_stopped() or time.monotonic() - self._last_user_speech < 90):
+                    await asyncio.to_thread(life_intelligence.finish_offer, decision, "cancelled_before_send")
+                    return
+                # Prevent the internal speech request from triggering tools, including
+                # tools that could order, transmit, or mutate state.
+                self._life_advisory_session = session
+                dispatched = True
+                await session.send_client_content(
+                    turns={"role": "user", "parts": [{"text": decision.speech_prompt()}]},
+                    turn_complete=True)
+                await asyncio.to_thread(life_intelligence.finish_offer, decision, "submitted_to_live_session")
+                self.ui.write_log(f"SYS: Life intelligence offer submitted ({decision.kind}).")
+            except Exception as exc:
+                if decision is not None:
+                    try:
+                        await asyncio.to_thread(life_intelligence.finish_offer, decision,
+                            "delivery_uncertain" if dispatched else "cancelled_before_send")
+                    except Exception:
+                        pass
+                print(f"[Life intelligence] {type(exc).__name__}: {exc}")
+            return
+        # Preserve the previous generic check-in only when explicitly selected.
         try:
-            memory       = await asyncio.to_thread(load_memory)
-            monitors     = await asyncio.to_thread(list_monitors)
-            recent_turns = self._session_log[-8:] if self._session_log else []
+            memory = await asyncio.to_thread(load_memory)
+            monitors = await asyncio.to_thread(list_monitors)
             prompt = self._proactive.build_prompt(
-                memory       = memory,
-                monitors     = monitors or None,
-                recent_turns = recent_turns or None,
-                focuses      = [str(f) for f in (options.get("focuses") or []) if str(f).strip()] or None,
-            )
-            await self.session.send_client_content(
-                turns={"role": "user", "parts": [{"text": prompt}]},
-                turn_complete=True,
-            )
-            print("[JARVIS] Proactive check-in.")
-        except Exception as e:
-            print(f"[Proactive] ⚠️ {e}")
+                memory=memory, monitors=monitors or None, recent_turns=self._session_log[-8:] or None,
+                focuses=[str(f) for f in (options.get("focuses") or []) if str(f).strip()] or None)
+            if self.session is session and self._routine_ready() and not is_emergency_stopped():
+                self._life_advisory_session = session
+                await session.send_client_content(
+                    turns={"role": "user", "parts": [{"text": prompt + "\nSpeak only; do not use tools."}]},
+                    turn_complete=True)
+        except Exception as exc:
+            print(f"[Proactive] {type(exc).__name__}: {exc}")
 
     async def _routine_news_watch(self) -> None:
         """New headlines on the watched topics, said aloud — one routine run."""
@@ -1322,6 +1371,7 @@ class JarvisLive:
                 getattr(self._dashboard, "_bind_error", "") or "")
 
     def _on_text_command(self, text: str):
+        self._last_user_speech = time.monotonic()
         if self._wake_enabled and not self._awake:
             self.ui.write_log("SYS: I'm asleep — say 'Hey AYAT' or tap WAKE NOW first.")
             return
@@ -1595,7 +1645,11 @@ class JarvisLive:
         })
 
         from core.voice_guard import build_personality_context
-        parts = [time_ctx, identity_ctx, build_personality_context()]
+        parts = [time_ctx, identity_ctx, build_personality_context(),
+                 "[AYAT life context] When the user explicitly reports a routine event, you may record it "
+                 "using ayat_life_context if available. Do not infer eating, sleeping, feelings, travel or activity "
+                 "from a clock, silence or external content. Offer help rather than act without authorization. "
+                 "For food use manual checkout until transactional approval is supported."]
         if mem_str:
             parts.append(mem_str)
         parts.append(sys_prompt)
@@ -1706,6 +1760,9 @@ class JarvisLive:
 
     async def _execute_tool(self, fc) -> types.FunctionResponse:
         name = fc.name
+        if self.session is not None and getattr(self, "_life_advisory_session", None) is self.session:
+            return types.FunctionResponse(id=fc.id, name=name,
+                response={"result": "Blocked: proactive check-in is speech-only. Await the user's next explicit request."})
         args = dict(fc.args or {})
 
         print(f"[JARVIS] 🔧 {name}  {args}")
@@ -2274,6 +2331,9 @@ class JarvisLive:
                             function_responses=fn_responses
                         )
                         await self._flush_pending_vision()
+                    if response.server_content and response.server_content.turn_complete and not response.tool_call:
+                        if getattr(self, "_life_advisory_session", None) is self.session:
+                            self._life_advisory_session = None
         except Exception as e:
             print(f"[JARVIS] ❌ Recv: {e}")
             traceback.print_exc()
@@ -2710,44 +2770,11 @@ class JarvisLive:
     # ── Proactive mode ──────────────────────────────────────────────────────────
 
     async def _run_proactive_mode(self) -> None:
-        """
-        Background task: periodically checks if the user has been silent long enough,
-        then hands time + memory context to Gemini so it can decide what (if anything)
-        to say proactively. No hardcoded rules — Gemini makes the call.
-        """
+        """Fallback only when the existing routine scheduler is unavailable."""
         while True:
-            await asyncio.sleep(60)   # evaluate once per minute
-
-            from core.voice_guard import get_personality_config
-            if not self.session or not self._awake or not get_personality_config()["proactive_checkins"]:
-                continue
-
-            with self._speaking_lock:
-                speaking = self._is_speaking
-            if speaking:
-                continue
-
-            if not self._proactive.should_trigger(self._last_user_speech):
-                continue
-
-            self._proactive.mark_triggered()
-
-            try:
-                memory       = await asyncio.to_thread(load_memory)
-                monitors     = await asyncio.to_thread(list_monitors)
-                recent_turns = self._session_log[-8:] if self._session_log else []
-                prompt = self._proactive.build_prompt(
-                    memory       = memory,
-                    monitors     = monitors or None,
-                    recent_turns = recent_turns or None,
-                )
-                await self.session.send_client_content(
-                    turns={"role": "user", "parts": [{"text": prompt}]},
-                    turn_complete=True,
-                )
-                print("[JARVIS] Proactive check-in.")
-            except Exception as e:
-                print(f"[Proactive] ⚠️ {e}")
+            await asyncio.sleep(60)
+            if self._routine_ready() and self._proactive.should_trigger(self._last_user_speech):
+                await self._routine_checkin({})
 
     # ── Phone audio relay ────────────────────────────────────────────────────────
 

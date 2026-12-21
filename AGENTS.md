@@ -121,3 +121,10 @@ a small built-in fallback — instead of crashing.
   - `docs/AYAT_CAPABILITY_MATRIX.md`
   - `docs/AYAT_DECISION_LOG.md`
 - Non-negotiables: one authoritative AI controller (`core/multi_brain.py` + `core/gemini.py`), no Ollama or heavy local models, no mandatory paid APIs, Hindi & Urdu first -> Hinglish -> English, `truststore` TLS intact, and verify via `tools/ayat_doctor.py` before claiming completion.
+
+### AYAT Life Intelligence (permanent)
+- Use the existing routine engine and existing Live/model routing. Never add a second AI brain, recurring polling service, compulsory paid API, or persistent sensor inference for everyday needs.
+- Life observations are explicit user reports or fresh, permission-gated data from already-used services. Do not infer eating, sleeping, presence, emotion, health, location, or intentions from silence, time, or camera signals alone.
+- The contextual policy must rank suggestions, respect quiet hours, idle/busy/rest/space state, current permission, and emergency stop. Prefer silence to low-value interruption. Keep observations ephemeral and deduplicate across restarts.
+- A proactive speech turn is not user authorization. Enforce speech-only tool blocking, and require transaction-specific approval for any purchase, external communication or consequential operation. For Swiggy, stage official endpoints unapproved; manual checkout only until authenticated action-specific approval is implemented and tested.
+- Preserve one settings service, owner controls and clear status labels. Never commit runtime databases, personal observations, API keys or account tokens. Test offline policy and concurrent claims, then actual Windows and authenticated service paths before claiming end-to-end success.

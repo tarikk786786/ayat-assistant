@@ -74,3 +74,7 @@ memory/call_history.json
 memory/memory.json
 memory/routines.json
 memory/content_calendar.json
+
+# Private life-intelligence settings and transient SQLite sidecars
+config/ayat_personality.json
+memory/life_context.db-*
