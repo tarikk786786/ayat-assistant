@@ -386,3 +386,29 @@ def clear_history() -> None:
 
 
 CALL_MANAGER = CallManager()
+
+
+def normalize_indian_phone(raw: str) -> str:
+    digits = "".join(ch for ch in str(raw or "") if ch.isdigit())
+    if len(digits) == 10 and digits[0] in "6789":
+        return "+91" + digits
+    if len(digits) == 12 and digits.startswith("91"):
+        return "+" + digits
+    cleaned = "".join(ch for ch in str(raw or "") if ch.isdigit() or ch == "+")
+    return cleaned
+
+
+def notify_by_call(event_type: str = "verified_alerts", reason: str = "AYAT notification", force: bool = False) -> dict[str, Any]:
+    """Initiate an authorized in-app outbound call to notify Tarik on connected devices."""
+    policy = get_call_policy()
+    if not force:
+        if not policy.get("allow_ayat_outbound", True):
+            return {"ok": False, "error": "Outbound AYAT notification calls disabled in call policy."}
+        triggers = policy.get("triggers") or {}
+        if event_type in triggers and not triggers.get(event_type):
+            return {"ok": False, "error": f"Trigger '{event_type}' is disabled in call policy."}
+    res = CALL_MANAGER.start_call(direction="outgoing", reason=f"[{event_type}] {reason}")
+    phone = normalize_indian_phone(str(policy.get("default_phone") or ""))
+    if phone:
+        res["configured_phone"] = phone
+    return res

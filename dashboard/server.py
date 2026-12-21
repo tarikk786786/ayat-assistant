@@ -1462,8 +1462,21 @@ class DashboardServer:
         # Startup only CHECKS — see report_network_access for why it never
         # asks for administrator rights here. In a thread: reading the
         # firewall rules takes about a second.
-        asyncio.get_running_loop().run_in_executor(
+        _loop = asyncio.get_running_loop()
+        _loop.run_in_executor(
             None, report_network_access, PORT, SECURE_PORT)
+        try:
+            from core.call_manager import CALL_MANAGER
+            def _on_call_state(snap):
+                try:
+                    _loop.call_soon_threadsafe(
+                        lambda s=snap: asyncio.create_task(self.broadcast({"type": "call_state", "data": s}))
+                    )
+                except Exception:
+                    pass
+            CALL_MANAGER.on_state_change(_on_call_state)
+        except Exception:
+            pass
 
         # Only make a certificate if HTTPS was actually asked for. Generating
         # one nobody uses just leaves a private key on disk.

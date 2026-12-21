@@ -22,7 +22,7 @@ PLUGIN = {
         "'backup_now' (create verified backup), "
         "'emergency_stop' (disable mic/camera immediately), "
         "'ooda_check' (run OODA self-improvement check), "
-        "'start_call' / 'hangup_call' / 'call_history' (two-way calling control), "
+        "'start_call' / 'hangup_call' / 'call_history' / 'notify_by_call' (two-way calling & call notifications), "
         "'social_monitor' (public Mastodon hashtag trends), "
         "'list_mcp' (registered MCP servers), "
         "'analyze_data' (numeric stats/anomalies/forecast or CSV path), "
@@ -45,7 +45,7 @@ PLUGIN = {
                 "description": (
                     "One of: search_library, discover_books, import_doc, weather_alerts, "
                     "nearby_news, search_movies, github_discover, diagnostics, backup_now, "
-                    "emergency_stop, ooda_check, start_call, hangup_call, call_history, "
+                    "emergency_stop, ooda_check, start_call, hangup_call, call_history, notify_by_call, "
                     "social_monitor, list_mcp, analyze_data, forget_memory, record_feedback, "
                     "discover_apis, search_apis, sync_apis, brain_status, brain_discover, "
                     "brain_chat, discover_upgrades, github_tool, vercel_tool"
@@ -134,6 +134,10 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         if action == "start_call":
             from core.call_manager import CALL_MANAGER
             return json.dumps(CALL_MANAGER.start_call(direction="outgoing", reason=query or "AYAT calling"), ensure_ascii=False)
+
+        if action == "notify_by_call":
+            from core.call_manager import notify_by_call
+            return json.dumps(notify_by_call("verified_alerts", query or "Important AYAT notification"), ensure_ascii=False)
 
         if action == "hangup_call":
             from core.call_manager import CALL_MANAGER
