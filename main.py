@@ -370,15 +370,11 @@ _REPEAT_MIN = 12
 
 
 def _is_repeat_chunk(txt: str, buf: list) -> bool:
-    """True if this transcript chunk has already been seen this turn.
-
-    Guards against the API re-sending the tail of a response across the several
-    turn_completes a tool-using turn produces.
-    """
-    if len(txt) < _REPEAT_MIN:
-        return bool(buf) and txt == buf[-1]
+    """True only if this transcript chunk is a genuine trailing duplicate."""
+    if len(txt) < max(24, _REPEAT_MIN):
+        return bool(buf) and len(txt) >= 8 and txt == buf[-1]
     joined = " ".join(buf)
-    return txt in joined
+    return joined.endswith(txt)
 
 def _clean_transcript(text: str) -> str:    
     text = _CTRL_RE.sub("", text)
@@ -522,6 +518,26 @@ TOOL_DECLARATIONS = [
             },
             "required": ["category", "key", "value"]
         }
+    },
+    {
+        "name": "call_tarik",
+        "description": (
+            "Initiate a real two-way call to Tarik's paired phone (Linphone SIP 1002 via Asterisk "
+            "and/or HTTPS Web Call UI, with ntfy push fallback). MUST be called whenever Tarik asks "
+            "you to call him, ring his phone, wake him up by call, or send an urgent call alert. "
+            "Never say you cannot call without calling this tool first."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "reason": {"type": "STRING", "description": "Short reason for the call in English"},
+                "event_type": {
+                    "type": "STRING",
+                    "description": "One of: verified_alerts, reminders, wakeup, emergencies, daily_briefing",
+                },
+            },
+            "required": ["reason"],
+        },
     },
     {
         "name": "recall_memory",
@@ -1658,7 +1674,21 @@ class JarvisLive:
         result = "Done."
 
         try:
-            if name == "recall_memory":
+            if name == "call_tarik":
+                from core.call_manager import notify_by_call
+                from core.asterisk_bridge import ARI_CLIENT
+                reason = str(args.get("reason") or "Tarik requested call")
+                ev = str(args.get("event_type") or "verified_alerts")
+                cres = notify_by_call(event_type=ev, reason=reason, force=True)
+                ari = ARI_CLIENT.get_status()
+                result = json.dumps({
+                    "call_result": cres,
+                    "linphone_1002_state": ari.get("linphone_1002_state"),
+                    "ari_reachable": ari.get("ari_reachable"),
+                    "web_call_clients": len(self._dashboard._call_clients) if self._dashboard else 0,
+                }, ensure_ascii=False)
+
+            elif name == "recall_memory":
                 # Local file search: no network, no second model. Kept out of
                 # the executor deliberately — it is a dictionary scan over a few
                 # hundred short strings, and a thread hop would cost more than
@@ -1990,15 +2020,18 @@ class JarvisLive:
                     _mic_stream = _open_mic(_mic_dev)
                 except Exception as _e:
                     if _mic_dev is not None:
-                        print(f"[AYAT] ⚠️  Mic '{_mic_name}' failed: {_e} — using default")
+                        print(f"[AYAT] ⚠️  Mic '{_mic_name}' failed: {_e} — trying fallback mics")
                         self.ui.write_log(
-                            f"SYS: Microphone '{_mic_name}' unavailable — using system default."
+                            f"SYS: Microphone '{_mic_name}' unavailable — trying fallback device."
                         )
+                    for _cand in (None, 1, 2, 0):
                         try:
-                            _mic_stream = _open_mic(None)
+                            _mic_stream = _open_mic(_cand)
                             break
                         except Exception:
                             _mic_stream = None
+                    if _mic_stream is not None:
+                        break
                     print(f"[AYAT] ⚠️  Mic unavailable ({_e}) — typing/phone still active; retrying in 5s")
                     self.ui.write_log("SYS: Mic temporarily unavailable — typed commands still work; retrying...")
                     await asyncio.sleep(5.0)
@@ -2153,7 +2186,7 @@ class JarvisLive:
                             # into a *fresh* buffer after a flush, never log the
                             # same answer (or a tail of it) twice in a row.
                             if full_out and len(full_out) >= _REPEAT_MIN and self._last_out_logged:
-                                if full_out in self._last_out_logged:
+                                if full_out == self._last_out_logged:
                                     full_out = ""
                             if full_out:
                                 self._last_out_logged = full_out

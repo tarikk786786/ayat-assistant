@@ -70,7 +70,15 @@ def _save_perms(data: dict[str, Any]) -> None:
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
         tmp = PERMS_FILE.with_name(PERMS_FILE.name + ".tmp")
         tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        tmp.replace(PERMS_FILE)
+        for _attempt in range(4):
+            try:
+                tmp.replace(PERMS_FILE)
+                break
+            except PermissionError:
+                if _attempt == 3:
+                    PERMS_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+                else:
+                    time.sleep(0.025)
         _perms_cache = dict(data)
         try:
             _perms_mtime = PERMS_FILE.stat().st_mtime
