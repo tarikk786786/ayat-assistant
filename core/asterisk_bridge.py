@@ -633,6 +633,22 @@ echo "Asterisk configured and started for AYAT (AudioSocket -> ${WIN_HOST}:9092)
         newline="\n",
     )
 
+    return {
+        "ok": True,
+        "asterisk_dir": str(ASTERISK_DIR),
+        "linphone_provisioning": {
+            "username": "1002",
+            "domain_wifi": _lan_ip(),
+            "domain_tailscale": "100.95.111.54",
+            "port_tcp": 5060,
+            "port_tls": 5061,
+            "transport": "TCP (or TLS)",
+            "ayat_extension": "1001",
+            "ntfy_topic": str(cfg.get("ntfy_topic")),
+            "ntfy_subscribe_url": f"https://ntfy.sh/{cfg.get('ntfy_topic')}",
+        },
+    }
+
 
 def ensure_asterisk_running_wsl() -> dict[str, Any]:
     """Auto-start Asterisk inside WSL2 Ubuntu if configured and not yet reachable."""
@@ -651,19 +667,3 @@ def ensure_asterisk_running_wsl() -> dict[str, Any]:
         return {"ok": r.returncode == 0, "stdout": r.stdout.strip(), "stderr": r.stderr.strip()}
     except Exception as exc:
         return {"ok": False, "error": str(exc)}
-
-    return {
-        "ok": True,
-        "asterisk_dir": str(ASTERISK_DIR),
-        "linphone_provisioning": {
-            "username": "1002",
-            "domain_wifi": _lan_ip(),
-            "domain_tailscale": "100.95.111.54",
-            "port_tcp": 5060,
-            "port_tls": 5061,
-            "transport": "TCP (or TLS)",
-            "ayat_extension": "1001",
-            "ntfy_topic": str(cfg.get("ntfy_topic")),
-            "ntfy_subscribe_url": f"https://ntfy.sh/{cfg.get('ntfy_topic')}",
-        },
-    }
