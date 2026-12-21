@@ -26,7 +26,7 @@ def test_language_policy_and_female_voices() -> None:
     from core.multi_brain import _shared_system_prompt
     from core.tts import normalize_hinglish_urdu, pick_indian_female_edge_voice
     from memory.config_manager import AVAILABLE_VOICES, get_voice
-    from providers.engine_pipeline import PipelineSession
+    from providers.engine_pipeline import PipelineEngine
 
     assert "Hindi + Urdu" in OUTPUT_LANGUAGE_POLICY
     assert OUTPUT_LANGUAGE_POLICY in _shared_system_prompt()
@@ -48,7 +48,7 @@ def test_language_policy_and_female_voices() -> None:
     assert "assalamu alaikum," in normalize_hinglish_urdu("Assalamu Alaikum Jaan")
 
     # Engine pipeline injects shared language policy
-    ps = PipelineSession(llm=SimpleNamespace(), config=SimpleNamespace(system_instruction="Base"))
+    ps = PipelineEngine(llm=SimpleNamespace(), config=SimpleNamespace(system_instruction="Base"))
     assert OUTPUT_LANGUAGE_POLICY in ps._system
     print("PASS  Authoritative Hindi/Urdu policy & female-only voice enforcement")
 
