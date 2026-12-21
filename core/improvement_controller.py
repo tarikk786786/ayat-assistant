@@ -190,11 +190,15 @@ class ImprovementController:
             return {"ok": False, "error": str(exc), "retry_failures": self._retry_failures}
 
     def _loop(self) -> None:
+        from core.security_hub import get_permissions
+
         while not self._stop_event.is_set():
             cfg = get_controller_config()
-            if not self._paused and cfg.get("enabled", True) and not is_permitted("emergency_stop_active") is False:
-                pass
-            if not self._paused and cfg.get("enabled", True):
+            if (
+                not self._paused
+                and cfg.get("enabled", True)
+                and not get_permissions().get("emergency_stop_active", False)
+            ):
                 now = time.time()
                 hc_sec = max(60, int(cfg.get("health_check_min", 15)) * 60)
                 if now - self._last_runs.get("health_check", 0.0) >= hc_sec:
