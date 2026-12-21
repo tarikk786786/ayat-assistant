@@ -43,7 +43,11 @@ PLUGIN = {
                 "type": "STRING",
                 "description": (
                     "One of: search_library, discover_books, import_doc, weather_alerts, "
-                    "search_movies, github_discover, diagnostics, backup_now, emergency_stop, ooda_check"
+                    "nearby_news, search_movies, github_discover, diagnostics, backup_now, "
+                    "emergency_stop, ooda_check, start_call, hangup_call, call_history, "
+                    "social_monitor, list_mcp, analyze_data, forget_memory, record_feedback, "
+                    "discover_apis, search_apis, sync_apis, brain_status, brain_discover, "
+                    "brain_chat, github_tool, vercel_tool"
                 ),
             },
             "query": {

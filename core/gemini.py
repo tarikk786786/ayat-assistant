@@ -814,6 +814,22 @@ def call(contents, tier: str = FAST, config=None,
             return None
 
     cl = None
+    # If every Gemini rung on this ladder is already cooling down (quota/gone),
+    # avoid wasting 30+ seconds retrying exhausted models — jump to MultiBrain first.
+    if not any(not _cooling(m) for m in ladder) and tier != SEARCH and not vision and not _carries_recording(contents):
+        try:
+            from core.multi_brain import chat_with_fallback
+            messages, _ = _to_openai_messages(contents, config)
+            prompt_str = "\n".join(
+                f"{m['role']}: {m['content']}" for m in messages if isinstance(m.get("content"), str)
+            ).strip()
+            if prompt_str:
+                mb = chat_with_fallback(prompt_str, task_type="reasoning", timeout=max(10.0, timeout_ms / 1000.0))
+                if mb.get("ok") and (mb.get("text") or "").strip():
+                    return _Reply(mb["text"])
+        except Exception:
+            pass
+
     tried = usable_rungs(ladder)
     key_refused = False
     for model in tried:

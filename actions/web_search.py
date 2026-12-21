@@ -21,17 +21,18 @@ def _gemini_available() -> bool:
 
 
 def _note_gemini_error(exc: Exception) -> None:
-    """Trip the breaker when the error is a quota / rate-limit rejection."""
+    """Trip the breaker when the error is a quota / rate-limit rejection or ladder exhaustion."""
     global _quota_blocked_until
     msg = str(exc)
-    if "429" in msg or "RESOURCE_EXHAUSTED" in msg:
+    low = msg.lower()
+    if "429" in msg or "resource_exhausted" in low or "every gemini model" in low:
         with _quota_lock:
             already = time.monotonic() < _quota_blocked_until
             _quota_blocked_until = time.monotonic() + _QUOTA_COOLDOWN_SEC
         if not already:
             print(
-                "[WebSearch] Gemini grounding quota exhausted — skipping it for "
-                f"{_QUOTA_COOLDOWN_SEC // 60} min and serving results from DDG."
+                "[WebSearch] Gemini grounding unavailable/quota exhausted — skipping for "
+                f"{_QUOTA_COOLDOWN_SEC // 60} min and serving results from DDG immediately."
             )
 
 
@@ -89,7 +90,7 @@ def _gemini_search(query: str) -> str:
     try:
         response = gemini.call(query, tier=gemini.SEARCH,
                                config={"tools": [{"google_search": {}}]},
-                               timeout_ms=30_000)
+                               timeout_ms=10_000)
         if response is None:
             raise RuntimeError("every Gemini model on the ladder failed")
     except Exception as e:
