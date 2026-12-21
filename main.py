@@ -39,6 +39,14 @@ for _cert_var in ("SSL_CERT_FILE", "PIP_CERT", "NODE_EXTRA_CA_CERTS"):
     _cv = _os.environ.get(_cert_var, "")
     if _cv and not _os.path.exists(_cv):
         _os.environ.pop(_cert_var, None)
+if not _os.environ.get("SSL_CERT_FILE"):
+    try:
+        import certifi as _certifi
+        _ca = _certifi.where()
+        if _ca and _os.path.exists(_ca):
+            _os.environ["SSL_CERT_FILE"] = _ca
+    except Exception:
+        pass
 # Preserve authorized local gateways (e.g. EasyCLIProxy) when AYAT_KEEP_PROXY=1
 # or when no direct bypass is needed; ensure local dashboard/ARI bypass proxy.
 _existing_np = _os.environ.get("NO_PROXY") or _os.environ.get("no_proxy") or ""
@@ -2445,7 +2453,10 @@ class JarvisLive:
             _home_city = str(get_alerts_config().get("city") or "Balasore").strip()
         except Exception:
             pass
-        topic     = str(options.get("news_topic") or "").strip() or f"{_home_city} Baleshwar Odisha local news and alerts today"
+        _raw_topic = str(options.get("news_topic") or "").strip()
+        if _raw_topic.lower() == "top world news today":
+            _raw_topic = ""
+        topic     = _raw_topic or f"{_home_city} Baleshwar Odisha local news and alerts today"
         extra     = str(options.get("extra") or "").strip()
 
         # Start fetching news immediately — runs in parallel while phase 1 plays
@@ -2458,12 +2469,13 @@ class JarvisLive:
             return
 
         # ── Phase 1: instant greeting ─────────────────────────────────────────
-        # The briefing fires before the user has said anything, so the
-        # remembered language is the only signal there is. It is a starting
-        # point, not a setting: the moment they reply, their language wins.
-        lang_clause = (f" Speak this greeting in {lang}, then follow the "
-                       f"user's own language from their first reply onward."
-                       if lang else "")
+        # Enforce AYAT's Hindi/Urdu-first speaking policy even when identity
+        # memory has no explicit language stored yet.
+        _effective_lang = lang or "Hindi and Urdu (Hindustani)"
+        lang_clause = (
+            f" Speak this greeting in natural {_effective_lang} with warm Indian female phrasing. "
+            "Continue speaking primarily in Hindi and Urdu (Hindustani) unless the user explicitly asks for English."
+        )
         name_clause = f" Address the user as {name}." if name else ""
 
         # Inject last session context if available — pop removes it so it's never repeated
@@ -2500,9 +2512,10 @@ class JarvisLive:
         # ── Phase 2: fire as soon as Phase 1 audio is done ───────────────────
         async def _deliver_news():
             try:
-                lang_str = (f" Speak in {lang} unless the user has since "
-                            f"spoken another language, in which case use theirs."
-                            if lang else "")
+                lang_str = (
+                    f" Speak in natural {_effective_lang} with warm Indian female phrasing, "
+                    "unless the user explicitly asked for English."
+                )
 
                 # Wait for news fetch (already running) and Phase 1 turn-complete
                 # in parallel — whichever takes longer determines the wait time

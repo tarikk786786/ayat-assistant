@@ -1755,8 +1755,81 @@ class MainWindow(QMainWindow):
         self._hud_btn.clicked.connect(self._toggle_hud_style)
         self._refresh_hud_btn()
 
+        call_btn = _row(QPushButton("📞  CALL ME NOW"), self._BTN_DIM)
+        call_btn.clicked.connect(self._quick_call_me_now)
+
+        news_btn = _row(QPushButton("📰  LOCAL NEWS & ALERTS"), self._BTN_DIM)
+        news_btn.clicked.connect(self._quick_local_news)
+
+        doc_btn = _row(QPushButton("🩺  SYSTEM DOCTOR"), self._BTN_DIM)
+        doc_btn.clicked.connect(self._quick_system_doctor)
+
         w.adjustSize()
         return w
+
+    def _quick_call_me_now(self) -> None:
+        self._close_controls()
+        self._log_sig.emit("SYS: Initiating call to Tarik...")
+
+        def work():
+            try:
+                from core.calling import notify_by_call
+                res = notify_by_call("AYAT quick call from desktop controls", priority="normal")
+                ok = res.get("ok")
+                via = res.get("via") or res.get("transport") or "call"
+                detail = res.get("reason") or res.get("error") or res.get("status") or ""
+                self._log_sig.emit(f"SYS: Call {'initiated' if ok else 'status'} ({via}): {detail}".strip())
+            except Exception as e:
+                self._log_sig.emit(f"SYS: Call failed: {e}")
+
+        threading.Thread(target=work, daemon=True, name="quick-call-me").start()
+
+    def _quick_local_news(self) -> None:
+        self._close_controls()
+        self._log_sig.emit("SYS: Syncing local news & alerts...")
+
+        def work():
+            try:
+                from core.awareness_monitor import AWARENESS_MONITOR
+                sync_res = AWARENESS_MONITOR.sync_now(force=True)
+                items = AWARENESS_MONITOR.list_awareness_items(limit=10)
+                if items:
+                    lines = []
+                    for i, it in enumerate(items, 1):
+                        title = str(it.get("title") or "").strip()
+                        src = str(it.get("source") or it.get("platform") or "").strip()
+                        urg = str(it.get("urgency") or "normal").upper()
+                        url = str(it.get("url") or "").strip()
+                        lines.append(f"{i}. [{urg}] {title}" + (f" ({src})" if src else "") + (f"\n   {url}" if url else ""))
+                    self._content_sig.emit("NEARBY NEWS & ALERTS", "\n\n".join(lines))
+                    self._log_sig.emit(f"SYS: Loaded {len(items)} local awareness items (new: {sync_res.get('added', 0)}).")
+                else:
+                    from actions.web_search import _news
+                    from core.nearby_alerts import get_alerts_config
+                    city = str(get_alerts_config().get("city") or "Balasore").strip()
+                    txt = _news(f"{city} Odisha local news today")
+                    self._content_sig.emit(f"NEWS — {city}", txt)
+                    self._log_sig.emit(f"SYS: Loaded local news for {city}.")
+            except Exception as e:
+                self._log_sig.emit(f"SYS: Local news sync failed: {e}")
+
+        threading.Thread(target=work, daemon=True, name="quick-local-news").start()
+
+    def _quick_system_doctor(self) -> None:
+        self._close_controls()
+        self._log_sig.emit("SYS: Running System Doctor...")
+
+        def work():
+            try:
+                from core.system_diagnostics import run_system_doctor
+                rep = run_system_doctor()
+                summary = rep.get("summary") or f"passed={rep.get('passed', 0)}, failed={rep.get('failed', 0)}"
+                self._content_sig.emit("SYSTEM DOCTOR", str(rep.get("report_text") or summary))
+                self._log_sig.emit(f"SYS: System Doctor: {summary}")
+            except Exception as e:
+                self._log_sig.emit(f"SYS: System Doctor failed: {e}")
+
+        threading.Thread(target=work, daemon=True, name="quick-system-doctor").start()
 
     def _warm_wake_state(self) -> None:
         """Work out the wake-word state off the UI thread, once.
