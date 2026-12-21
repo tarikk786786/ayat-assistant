@@ -226,6 +226,25 @@ def fetch_nearby_news_and_alerts(
         sections.append("📸 INSTAGRAM:\n" + "\n".join(f"  • {it.get('title','')} — {it.get('url','')}" for it in ig_items))
 
     digest = "\n\n".join(sections)
+    # Persist deduplicated items to SQLite awareness store
+    to_store: list[dict[str, Any]] = []
+    for h in headlines:
+        to_store.append({
+            "tier": "local" if ("balasore" in (h.get("title", "").lower()) or "baleshwar" in (h.get("title", "").lower())) else "state",
+            "category": "news",
+            "title": h.get("title", ""),
+            "url": h.get("link", ""),
+            "source": h.get("source", "Google News"),
+            "urgency": 2 if h.get("urgent") else 1,
+        })
+    for y in yt_items:
+        to_store.append({"tier": "social", "category": "youtube", "title": y.get("title", ""), "url": y.get("url", ""), "source": "YouTube RSS", "urgency": 1})
+    for f in fb_items:
+        to_store.append({"tier": "social", "category": "facebook", "title": f.get("title", ""), "url": f.get("url", ""), "source": "Facebook Public", "urgency": 1})
+    for g in ig_items:
+        to_store.append({"tier": "social", "category": "instagram", "title": g.get("title", ""), "url": g.get("url", ""), "source": "Instagram Public", "urgency": 1})
+    new_urgent = _store_awareness_items(to_store)
+
     return {
         "ok": True,
         "city": target,
@@ -234,6 +253,225 @@ def fetch_nearby_news_and_alerts(
         "youtube": yt_items,
         "facebook": fb_items,
         "instagram": ig_items,
+        "new_urgent_count": len(new_urgent),
+        "new_urgent": new_urgent,
         "digest": digest,
         "wrapped": wrap_untrusted("nearby_news_digest", digest),
     }
+
+
+# ── SQLite Hyperlocal Awareness Store + RSSHub + Adaptive Monitor ───────────
+
+AWARENESS_DB = BASE_DIR / "memory" / "awareness.db"
+
+
+def _db_conn():
+    import sqlite3
+    AWARENESS_DB.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(str(AWARENESS_DB), timeout=5.0)
+    con.execute(
+        """CREATE TABLE IF NOT EXISTS awareness_items (
+            hash_id TEXT PRIMARY KEY,
+            tier TEXT,
+            category TEXT,
+            title TEXT,
+            url TEXT,
+            source TEXT,
+            urgency INTEGER DEFAULT 1,
+            read_flag INTEGER DEFAULT 0,
+            notified_flag INTEGER DEFAULT 0,
+            fetched_at INTEGER
+        )"""
+    )
+    con.execute(
+        """CREATE TABLE IF NOT EXISTS source_health (
+            url TEXT PRIMARY KEY,
+            status TEXT,
+            last_ok INTEGER DEFAULT 0,
+            fail_count INTEGER DEFAULT 0,
+            last_error TEXT DEFAULT ''
+        )"""
+    )
+    con.commit()
+    return con
+
+
+def _record_source_health(url: str, ok: bool, err: str = "") -> None:
+    try:
+        con = _db_conn()
+        now = int(time.time())
+        if ok:
+            con.execute(
+                "INSERT INTO source_health(url,status,last_ok,fail_count,last_error) VALUES(?,?,?,?,?) "
+                "ON CONFLICT(url) DO UPDATE SET status='ok', last_ok=?, fail_count=0, last_error=''",
+                (url, "ok", now, 0, "", now),
+            )
+        else:
+            con.execute(
+                "INSERT INTO source_health(url,status,last_ok,fail_count,last_error) VALUES(?,?,?,?,?) "
+                "ON CONFLICT(url) DO UPDATE SET status='degraded', fail_count=fail_count+1, last_error=?",
+                (url, "degraded", 0, 1, err[:200], err[:200]),
+            )
+        con.commit()
+        con.close()
+    except Exception:
+        pass
+
+
+def fetch_rsshub_route(route: str, limit: int = 5) -> dict[str, Any]:
+    """Fetch a route from configured RSSHub instance; degrades cleanly if offline."""
+    from core.discovery_engine import fetch_rss_feed
+    from memory.config_manager import load_api_keys
+
+    cfg = load_api_keys()
+    base = str(cfg.get("rsshub_url") or get_alerts_config().get("rsshub_url") or "").strip().rstrip("/")
+    if not base:
+        return {"ok": False, "state": "NOT CONFIGURED", "entries": []}
+    full_url = f"{base}/{route.lstrip('/')}"
+    res = fetch_rss_feed(full_url, limit=limit)
+    _record_source_health(full_url, bool(res.get("ok")), str(res.get("error") or ""))
+    return res
+
+
+def _store_awareness_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    import hashlib
+    newly_urgent: list[dict[str, Any]] = []
+    if not items:
+        return newly_urgent
+    try:
+        con = _db_conn()
+        now = int(time.time())
+        for it in items:
+            title = str(it.get("title") or "").strip()
+            if not title:
+                continue
+            key = re.sub(r"[^\w]", "", title.lower())[:64]
+            hid = hashlib.sha256(key.encode("utf-8")).hexdigest()[:24]
+            exists = con.execute("SELECT 1 FROM awareness_items WHERE hash_id=?", (hid,)).fetchone()
+            if exists:
+                continue
+            urg = int(it.get("urgency", 1))
+            con.execute(
+                "INSERT INTO awareness_items(hash_id,tier,category,title,url,source,urgency,read_flag,notified_flag,fetched_at) "
+                "VALUES(?,?,?,?,?,?,?,0,0,?)",
+                (hid, it.get("tier", "local"), it.get("category", "news"), title, it.get("url", ""), it.get("source", ""), urg, now),
+            )
+            if urg >= 2:
+                newly_urgent.append({"hash_id": hid, "title": title, "url": it.get("url", "")})
+        con.commit()
+        con.close()
+    except Exception:
+        pass
+    return newly_urgent
+
+
+def list_awareness_items(unread_only: bool = False, limit: int = 25) -> list[dict[str, Any]]:
+    try:
+        con = _db_conn()
+        q = "SELECT hash_id,tier,category,title,url,source,urgency,read_flag,fetched_at FROM awareness_items "
+        if unread_only:
+            q += "WHERE read_flag=0 "
+        q += "ORDER BY urgency DESC, fetched_at DESC LIMIT ?"
+        rows = con.execute(q, (limit,)).fetchall()
+        con.close()
+        return [
+            {
+                "hash_id": r[0], "tier": r[1], "category": r[2], "title": r[3],
+                "url": r[4], "source": r[5], "urgency": r[6], "read": bool(r[7]), "fetched_at": r[8],
+            }
+            for r in rows
+        ]
+    except Exception:
+        return []
+
+
+def mark_all_awareness_read() -> dict[str, Any]:
+    try:
+        con = _db_conn()
+        cur = con.execute("UPDATE awareness_items SET read_flag=1 WHERE read_flag=0")
+        con.commit()
+        cnt = cur.rowcount
+        con.close()
+        return {"ok": True, "marked_read": cnt}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+class AwarenessMonitor:
+    """Adaptive background hyperlocal monitoring scheduler."""
+
+    def __init__(self) -> None:
+        import threading
+        self._lock = threading.RLock()
+        self._running = False
+        self._paused = False
+        self._stop_ev = threading.Event()
+        self._last_sync = 0.0
+        self._interval_sec = 900  # 15 minutes default
+
+    def status(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "running": self._running,
+                "paused": self._paused,
+                "interval_sec": self._interval_sec,
+                "last_sync": int(self._last_sync),
+                "quiet_hours": in_quiet_hours(),
+                "unread_count": len(list_awareness_items(unread_only=True, limit=100)),
+            }
+
+    def start(self, interval_sec: int = 900) -> dict[str, Any]:
+        import threading
+        with self._lock:
+            self._interval_sec = max(120, int(interval_sec))
+            if self._running:
+                return {"ok": True, "already_running": True}
+            self._stop_ev.clear()
+            self._paused = False
+            self._running = True
+            threading.Thread(target=self._loop, name="ayat-awareness-mon", daemon=True).start()
+            return {"ok": True, "running": True}
+
+    def pause(self) -> dict[str, Any]:
+        with self._lock:
+            self._paused = True
+            return {"ok": True, "paused": True}
+
+    def resume(self) -> dict[str, Any]:
+        with self._lock:
+            self._paused = False
+            return {"ok": True, "paused": False}
+
+    def stop(self) -> dict[str, Any]:
+        with self._lock:
+            self._running = False
+            self._stop_ev.set()
+            return {"ok": True, "running": False}
+
+    def sync_now(self) -> dict[str, Any]:
+        if is_permitted("emergency_stop_active"):
+            return {"ok": False, "error": "Emergency stop active"}
+        res = fetch_nearby_news_and_alerts(limit=5)
+        self._last_sync = time.time()
+        if res.get("new_urgent") and not in_quiet_hours():
+            try:
+                from core.ntfy_notifier import is_ntfy_configured, send_ntfy
+                if is_ntfy_configured():
+                    top = res["new_urgent"][0]
+                    send_ntfy(f"AYAT {res.get('city', 'Local')} Alert", top["title"], priority="high")
+            except Exception:
+                pass
+        return {"ok": True, "city": res.get("city"), "new_urgent": len(res.get("new_urgent", []))}
+
+    def _loop(self) -> None:
+        while not self._stop_ev.is_set():
+            if not self._paused and not is_permitted("emergency_stop_active"):
+                if time.time() - self._last_sync >= self._interval_sec:
+                    try:
+                        self.sync_now()
+                    except Exception:
+                        pass
+            self._stop_ev.wait(timeout=30.0)
+
+
+AWARENESS_MONITOR = AwarenessMonitor()

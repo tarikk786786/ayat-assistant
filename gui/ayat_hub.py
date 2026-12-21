@@ -672,6 +672,12 @@ class AyatControlCenter(QWidget):
                 threading.Thread(target=_work, daemon=True, name="AyatNearbyWorker").start()
             l.addLayout(self._row(s_w, s_n, s_y, s_i))
             l.addLayout(self._row(city_in, self._btn("FETCH NEARBY", lambda: _nb_go(False)), self._btn("SHOW IN HUD NEWS", lambda: _nb_go(True))))
+            l.addLayout(self._row(
+                self._btn("START MONITOR", lambda: o13.setPlainText(json.dumps(__import__("core.nearby_alerts", fromlist=["x"]).AWARENESS_MONITOR.start(), indent=2))),
+                self._btn("PAUSE MONITOR", lambda: o13.setPlainText(json.dumps(__import__("core.nearby_alerts", fromlist=["x"]).AWARENESS_MONITOR.pause(), indent=2))),
+                self._btn("MONITOR STATUS", lambda: o13.setPlainText(json.dumps(__import__("core.nearby_alerts", fromlist=["x"]).AWARENESS_MONITOR.status(), indent=2))),
+                self._btn("MARK ALL READ", lambda: o13.setPlainText(json.dumps(__import__("core.nearby_alerts", fromlist=["x"]).mark_all_awareness_read(), indent=2))),
+            ))
             l.addWidget(o13, 1); self._tab_loaders[12] = lambda: _nb_go(False)
 
             return p
