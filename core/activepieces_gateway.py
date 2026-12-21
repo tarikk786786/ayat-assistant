@@ -17,7 +17,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from core.security_hub import audit_event, is_permitted
+from core.security_hub import audit_event, is_emergency_stopped
 from memory.config_manager import load_api_keys
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -63,18 +63,33 @@ def get_gateway_status() -> dict[str, Any]:
         state = "NOT CONFIGURED"
         ok = False
         detail = "Set activepieces_mcp_url / activepieces_url in config/api_keys.json or self-host CE."
+    elif ap_mcp:
+        disc = discover_activepieces_tools()
+        if disc.get("ok"):
+            tools = disc.get("tools") or []
+            ok = True
+            state = "VERIFIED CONNECTED"
+            detail = f"Authenticated MCP initialize + tools/list ({len(tools)} tools)"
+        else:
+            ok = False
+            err_s = str(disc.get("error") or disc.get("state") or "MCP handshake failed")
+            if "401" in err_s or "403" in err_s:
+                state = "EXPIRED" if ap_tok else "PERMISSION DENIED"
+            elif "429" in err_s:
+                state = "RATE LIMITED"
+            else:
+                state = "DEGRADED"
+            detail = err_s
     else:
-        probe_url = ap_mcp or f"{ap_url}/api/v1/flags"
-        headers = {"User-Agent": "AYAT-Gateway/1.0"}
+        req = urllib.request.Request(f"{ap_url}/api/v1/flags", headers={"User-Agent": "AYAT-Gateway/1.0"})
         if ap_tok:
-            headers["Authorization"] = f"Bearer {ap_tok}"
-        req = urllib.request.Request(probe_url, headers=headers)
+            req.add_header("Authorization", f"Bearer {ap_tok}")
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         try:
             with opener.open(req, timeout=4.0) as resp:
-                ok = 200 <= resp.status < 300
-                state = "VERIFIED CONNECTED" if ok else "DEGRADED"
-                detail = f"HTTP {resp.status}"
+                ok = False
+                state = "DEGRADED"
+                detail = f"HTTP {resp.status} on /api/v1/flags, but activepieces_mcp_url is not configured for MCP verification"
         except urllib.error.HTTPError as exc:
             ok = False
             if exc.code in (401, 403):
@@ -102,6 +117,8 @@ def get_gateway_status() -> dict[str, Any]:
 
 def discover_activepieces_tools() -> dict[str, Any]:
     """Discover tools from the configured Activepieces MCP endpoint."""
+    if is_emergency_stopped():
+        return {"ok": False, "state": "PERMISSION DENIED", "error": "Emergency stop is active.", "tools": []}
     from core.mcp_registry import list_server_tools, register_server
 
     cfg = load_api_keys()
@@ -124,51 +141,51 @@ def resolve_and_execute(
     cap = (capability or "").strip().lower()
     args = dict(params or {})
 
-    if is_permitted("emergency_stop_active"):
+    if is_emergency_stopped():
         return {"ok": False, "state": "PERMISSION DENIED", "error": "Emergency stop is active."}
     if cap in SENSITIVE_CAPABILITIES and not approved:
         return {"ok": False, "state": "PERMISSION DENIED", "error": f"Explicit user approval required for '{cap}'."}
 
-    if idempotency_key:
-        h = hashlib.sha256(f"{cap}:{idempotency_key}".encode("utf-8")).hexdigest()[:16]
-        for prev in _load_history():
-            if prev.get("idem") == h and prev.get("ok"):
-                return {"ok": True, "deduplicated": True, "cached_result": prev.get("result")}
-    else:
-        h = ""
+    h = hashlib.sha256(f"{cap}:{idempotency_key}".encode("utf-8")).hexdigest()[:16] if idempotency_key else ""
+    with _lock:
+        if h:
+            for prev in reversed(_load_history()):
+                if prev.get("idem") == h and prev.get("ok"):
+                    cached = dict(prev.get("result") or {})
+                    return {**cached, "ok": True, "deduplicated": True, "cached_result": cached}
 
-    # 1. Try Activepieces MCP if configured
-    cfg = load_api_keys()
-    if cfg.get("activepieces_mcp_url"):
-        from core.mcp_registry import call_server_tool
-        disc = discover_activepieces_tools()
-        if disc.get("ok"):
-            names = {t.get("name") for t in disc.get("tools", [])}
-            if cap in names:
-                res = call_server_tool("activepieces", cap, args)
-                _record_execution({"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "cap": cap, "via": "activepieces", "ok": bool(res.get("ok")), "idem": h, "result": res})
-                return res
+        # 1. Try Activepieces MCP if configured
+        cfg = load_api_keys()
+        if cfg.get("activepieces_mcp_url"):
+            from core.mcp_registry import call_server_tool
+            disc = discover_activepieces_tools()
+            if disc.get("ok"):
+                names = {t.get("name") for t in disc.get("tools", [])}
+                if cap in names:
+                    res = call_server_tool("activepieces", cap, args)
+                    _record_execution({"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "cap": cap, "via": "activepieces", "ok": bool(res.get("ok")), "idem": h, "result": res})
+                    return res
 
-    # 2. Native AYAT capability fallback
-    native_res: dict[str, Any]
-    if cap in ("local_news", "nearby_news", "weather"):
-        from core.nearby_alerts import fetch_nearby_news_and_alerts
-        native_res = fetch_nearby_news_and_alerts(city=args.get("city"))
-    elif cap in ("web_search", "research"):
-        from actions.web_search import search_results
-        native_res = {"ok": True, "results": search_results(str(args.get("query") or ""), max_results=5)}
-    elif cap in ("github_discover", "discover_apis"):
-        from core.api_hub import discover_github_apis
-        native_res = discover_github_apis(str(args.get("query") or "public apis openapi"))
-    elif cap == "call_tarik":
-        from core.call_manager import notify_by_call
-        native_res = notify_by_call("verified_alerts", str(args.get("reason") or "AYAT Gateway call"), force=approved)
-    else:
-        native_res = {"ok": False, "state": "NOT CONFIGURED", "error": f"No Activepieces MCP tool or native handler for '{cap}'."}
+        # 2. Native AYAT capability fallback
+        native_res: dict[str, Any]
+        if cap in ("local_news", "nearby_news", "weather"):
+            from core.nearby_alerts import fetch_nearby_news_and_alerts
+            native_res = fetch_nearby_news_and_alerts(city=args.get("city"))
+        elif cap in ("web_search", "research"):
+            from actions.web_search import search_results
+            native_res = {"ok": True, "results": search_results(str(args.get("query") or ""), max_results=5)}
+        elif cap in ("github_discover", "discover_apis"):
+            from core.api_hub import discover_github_apis
+            native_res = discover_github_apis(str(args.get("query") or "public apis openapi"))
+        elif cap == "call_tarik":
+            from core.call_manager import notify_by_call
+            native_res = notify_by_call("verified_alerts", str(args.get("reason") or "AYAT Gateway call"), force=approved)
+        else:
+            native_res = {"ok": False, "state": "NOT CONFIGURED", "error": f"No Activepieces MCP tool or native handler for '{cap}'."}
 
-    _record_execution({"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "cap": cap, "via": "native", "ok": bool(native_res.get("ok")), "idem": h})
-    audit_event("gateway_execute", {"capability": cap, "ok": bool(native_res.get("ok"))})
-    return native_res
+        _record_execution({"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "cap": cap, "via": "native", "ok": bool(native_res.get("ok")), "idem": h, "result": native_res})
+        audit_event("gateway_execute", {"capability": cap, "ok": bool(native_res.get("ok"))})
+        return native_res
 
 
 def generate_activepieces_docker_compose() -> dict[str, Any]:

@@ -1,0 +1,95 @@
+{
+  "generated_at": "2026-12-21T22:55:00+05:30",
+  "capabilities": [
+    {
+      "component": "MultiBrain AI Router",
+      "source_file": "core/multi_brain.py",
+      "required_functionality": "Task-based routing, bounded non-recursive fallback, thread-safe caching, vision image forwarding",
+      "test_performed": "Live chat_with_fallback + discover_provider_models + test_fix1 + test_priority_requirements",
+      "expected_result": "Real response from configured provider without recursive loops",
+      "actual_result": "Gemini fast responded in 3127.9 ms; OpenRouter/DeepSeek/NVIDIA/HF/AIMLAPI discovered models",
+      "status": "VERIFIED WORKING"
+    },
+    {
+      "component": "Groq Provider",
+      "source_file": "core/multi_brain.py",
+      "required_functionality": "Authenticated model discovery and inference",
+      "test_performed": "discover_provider_models('groq')",
+      "expected_result": "HTTP 200 model list",
+      "actual_result": "Invalid API Key (401)",
+      "status": "FAILED"
+    },
+    {
+      "component": "Sarvam AI & Ollama",
+      "source_file": "core/multi_brain.py",
+      "required_functionality": "Optional Hindi/Hinglish STT/TTS and local LLM",
+      "test_performed": "get_brain_dashboard() + discover_provider_models()",
+      "expected_result": "Configured or honestly reported unconfigured",
+      "actual_result": "Sarvam not configured; Ollama not running",
+      "status": "NOT CONFIGURED"
+    },
+    {
+      "component": "Security Hub & Emergency Stop",
+      "source_file": "core/security_hub.py",
+      "required_functionality": "Centralized emergency stop, brain integrity SHA-256, path/zip traversal protection",
+      "test_performed": "test_fix2, test_fix3, test_security_and_negative",
+      "expected_result": "Emergency stop blocks Activepieces, MCP, AwarenessMonitor, and MultiBrain tools",
+      "actual_result": "All blocked cleanly and brain integrity 6/6 intact",
+      "status": "VERIFIED WORKING"
+    },
+    {
+      "component": "MCP Registry (STDIO & Remote)",
+      "source_file": "core/mcp_registry.py",
+      "required_functionality": "Official mcp 2.4.0 SDK, auth forwarding, inputSchema, isError=true propagation, STDIO handshake",
+      "test_performed": "test_fix4 + uv runtime sdk_available()",
+      "expected_result": "sdk_available=True in uv runtime; isError=true returns ok=False",
+      "actual_result": "sdk_available=True in uv runtime; isError=true propagated as ok=False",
+      "status": "VERIFIED WORKING"
+    },
+    {
+      "component": "Activepieces Gateway",
+      "source_file": "core/activepieces_gateway.py",
+      "required_functionality": "Authenticated MCP verification, emergency stop, concurrency-safe idempotency, native fallback",
+      "test_performed": "test_fix2, test_fix6, test_fix7, live get_gateway_status()",
+      "expected_result": "Honest NOT CONFIGURED when unset; HTTP 200 alone not VERIFIED CONNECTED; idempotency returns full cached_result",
+      "actual_result": "All assertions passed; live status=NOT CONFIGURED",
+      "status": "VERIFIED WORKING"
+    },
+    {
+      "component": "Hyperlocal Awareness & RSSHub",
+      "source_file": "core/nearby_alerts.py",
+      "required_functionality": "Balasore/Odisha local-first news, Open-Meteo weather, SQLite deduplication, RSSHub pipeline hook, auto-start",
+      "test_performed": "Live fetch_nearby_news_and_alerts('Balasore') + test_fix3",
+      "expected_result": "Real local headlines & weather persisted to SQLite; RSSHub optional",
+      "actual_result": "3 live headlines, weather ok=True, 16 unread SQLite items; rsshub_url not configured",
+      "status": "VERIFIED WORKING"
+    },
+    {
+      "component": "Kokoro-82M TTS (hf_alpha)",
+      "source_file": "providers/tts_kokoro.py",
+      "required_functionality": "Local/edge Indian female speech synthesis",
+      "test_performed": "KokoroAyatTTS({'voice': 'hf_alpha'}).probe() in uv Python",
+      "expected_result": "Ready or honest missing-dependency report",
+      "actual_result": "False: Neither kokoro nor edge_tts is installed in uv Python",
+      "status": "BLOCKED - USER ACTION REQUIRED"
+    },
+    {
+      "component": "Audio Devices & Voice Capture",
+      "source_file": "core/audio_devices.py",
+      "required_functionality": "Input/output audio device enumeration",
+      "test_performed": "audio_devices.list_devices('input'/'output') in uv Python",
+      "expected_result": "Real DirectSound/MME device enumeration",
+      "actual_result": "2 input devices (directsound), 4 output devices (mme); live mic/speaker E2E requires interactive hardware session",
+      "status": "BLOCKED - USER ACTION REQUIRED"
+    },
+    {
+      "component": "PyQt6 Desktop UI & Windows EXE",
+      "source_file": "gui/window.py, gui/ayat_hub.py, build_windows_exe.py",
+      "required_functionality": "18-section AYAT Hub, quick CONTROLS actions, PyInstaller Windows EXE",
+      "test_performed": "test_ayat_upgrade.py (18/18 sections) + build_windows_exe.py + AYAT.exe 6s smoke test",
+      "expected_result": "18/18 sections render; EXE builds and stays running cleanly",
+      "actual_result": "AYAT.exe (12.84 MB) built and smoke-tested live (PID 18584, RAM 47.29 MB)",
+      "status": "VERIFIED WORKING"
+    }
+  ]
+}

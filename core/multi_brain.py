@@ -303,16 +303,22 @@ def chat_with_fallback(
     max_attempts: int = 5,
     total_deadline_s: float = 35.0,
     use_cache: bool = True,
+    preferred: str | None = None,
+    images: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Execute prompt through intelligent task routing + bounded non-recursive fallback."""
     sys_prompt = _shared_system_prompt()
-    digest = hashlib.sha256(f"{task_type}\0{sys_prompt}\0{prompt}".encode("utf-8")).hexdigest()
+    img_sig = str(len(images or [])) if images else "0"
+    pref_sig = str(preferred or "")
+    digest = hashlib.sha256(f"{task_type}\0{pref_sig}\0{img_sig}\0{sys_prompt}\0{prompt}".encode("utf-8")).hexdigest()
     cache_key = f"{task_type}:{digest}"
     now = time.monotonic()
-    if use_cache and cache_key in _cache:
-        ts, val = _cache[cache_key]
-        if now - ts < _CACHE_TTL:
-            return {**val, "cached": True}
+    if use_cache and not images:
+        with _lock:
+            if cache_key in _cache:
+                ts, val = _cache[cache_key]
+                if now - ts < _CACHE_TTL:
+                    return {**val, "cached": True}
 
     active_set: set[str] = getattr(_tls, "active_providers", None) or set()
     if getattr(_tls, "active_providers", None) is None:
@@ -320,6 +326,9 @@ def chat_with_fallback(
     excluded = set(excluded_providers or ()) | active_set
 
     chain = [p for p in select_provider_chain(task_type) if p != "sarvam" and p not in excluded]
+    if preferred and preferred in PROVIDERS and preferred not in excluded and preferred != "sarvam":
+        if _next_key(preferred) or preferred == "ollama":
+            chain = [preferred] + [p for p in chain if p != preferred]
     if not chain:
         return {"ok": False, "error": "No configured AI providers or local Ollama reachable (all excluded or unavailable)."}
 
@@ -350,7 +359,7 @@ def chat_with_fallback(
                     if txt:
                         _record_stat("gemini", True, dt, tier)
                         res = {"ok": True, "provider": "gemini", "model": tier, "latency_ms": dt, "text": txt, "cached": False}
-                        if use_cache:
+                        if use_cache and not images:
                             _store_cache(cache_key, res)
                         return res
                     errors.append("gemini: empty response")
@@ -364,11 +373,24 @@ def chat_with_fallback(
             headers = {"Content-Type": "application/json"}
             if key:
                 headers["Authorization"] = f"Bearer {key}"
+            user_content: Any = prompt
+            if images and "vision" in meta.get("caps", ()):
+                parts: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
+                for im in images[:4]:
+                    if isinstance(im, dict):
+                        if im.get("type") == "image_url" and im.get("image_url"):
+                            parts.append({"type": "image_url", "image_url": im["image_url"]})
+                        elif im.get("url"):
+                            parts.append({"type": "image_url", "image_url": {"url": str(im["url"])}})
+                        elif im.get("data"):
+                            mime = str(im.get("mime_type") or "image/jpeg")
+                            parts.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{im['data']}"}})
+                user_content = parts
             payload = {
                 "model": meta["default_model"],
                 "messages": [
                     {"role": "system", "content": sys_prompt},
-                    {"role": "user", "content": prompt},
+                    {"role": "user", "content": user_content},
                 ],
                 "temperature": 0.6,
             }
@@ -389,7 +411,7 @@ def chat_with_fallback(
                 if txt:
                     _record_stat(pid, True, dt, meta["default_model"])
                     res = {"ok": True, "provider": pid, "model": meta["default_model"], "latency_ms": dt, "text": txt, "cached": False}
-                    if use_cache:
+                    if use_cache and not images:
                         _store_cache(cache_key, res)
                     return res
             except Exception as e:
@@ -403,9 +425,10 @@ def chat_with_fallback(
 
 
 def _store_cache(k: str, v: dict[str, Any]) -> None:
-    if len(_cache) >= _CACHE_MAX:
-        _cache.pop(next(iter(_cache)))
-    _cache[k] = (time.monotonic(), v)
+    with _lock:
+        if len(_cache) >= _CACHE_MAX:
+            _cache.pop(next(iter(_cache)))
+        _cache[k] = (time.monotonic(), v)
 
 
 # ── Sarvam AI Hindi / Hinglish STT & TTS ──────────────────────────────────────

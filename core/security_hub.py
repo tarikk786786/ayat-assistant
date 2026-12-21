@@ -105,6 +105,11 @@ def set_permission(key: str, value: bool) -> dict[str, Any]:
     return perms
 
 
+def is_emergency_stopped() -> bool:
+    """Return True if emergency stop is currently active."""
+    return bool(_load_perms().get("emergency_stop_active", False))
+
+
 def is_permitted(key: str) -> bool:
     perms = _load_perms()
     if perms.get("emergency_stop_active"):
@@ -119,6 +124,11 @@ def trigger_emergency_stop(reason: str = "User triggered emergency stop") -> dic
         perms["mic_enabled"] = False
         perms["camera_enabled"] = False
         _save_perms(perms)
+    try:
+        from core.nearby_alerts import AWARENESS_MONITOR
+        AWARENESS_MONITOR.stop()
+    except Exception:
+        pass
     audit_event("emergency_stop", {"reason": reason})
     return perms
 

@@ -86,17 +86,42 @@ class MultiBrainLLM:
         full_prompt = f"{system_prompt}{tool_note}\n\n{prompt}".strip() if (system_prompt or tool_note) else prompt
         preferred = "ollama" if self.prefer_local else None
         res = chat_with_fallback(
-            full_prompt, task_type=task_kind, preferred=preferred, timeout=timeout or 20.0
+            full_prompt,
+            task_type=task_kind,
+            preferred=preferred,
+            timeout=timeout or 20.0,
+            images=images or None,
         )
         if not res.get("ok"):
             raise RuntimeError(res.get("error") or "All MultiBrain providers failed")
         raw_text = str(res.get("text") or "").strip()
         if tools and raw_text.startswith("{") and '"tool_call"' in raw_text:
             try:
+                from core.security_hub import is_emergency_stopped
+                if is_emergency_stopped():
+                    return "Emergency stop is active; tool execution blocked.", []
+                allowed = {
+                    str(t["name"]): t
+                    for t in tools
+                    if isinstance(t, dict) and t.get("name")
+                }
                 parsed = _json.loads(raw_text)
                 tc = parsed.get("tool_call") or {}
-                if isinstance(tc, dict) and tc.get("name"):
-                    return "", [FunctionCall(id=f"mb_{tc['name']}", name=str(tc["name"]), args=dict(tc.get("args") or {}))]
+                tc_name = str(tc.get("name") or "").strip() if isinstance(tc, dict) else ""
+                tc_args = tc.get("args") if isinstance(tc, dict) else None
+                if tc_name and tc_name in allowed:
+                    if tc_args is None:
+                        tc_args = {}
+                    if not isinstance(tc_args, dict):
+                        return f"Rejected tool call '{tc_name}': invalid argument payload.", []
+                    schema = allowed[tc_name].get("parameters") or {}
+                    req_fields = schema.get("required") or [] if isinstance(schema, dict) else []
+                    missing = [r for r in req_fields if r not in tc_args]
+                    if missing:
+                        return f"Rejected tool call '{tc_name}': missing required fields {missing}.", []
+                    return "", [FunctionCall(id=f"mb_{tc_name}", name=tc_name, args=dict(tc_args))]
+                if tc_name:
+                    return f"Rejected unauthorized tool '{tc_name}'.", []
             except Exception:
                 pass
         return raw_text, []

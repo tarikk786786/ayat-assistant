@@ -2947,6 +2947,15 @@ class JarvisLive:
         # for host-API enumeration on the Qt thread.
         audio_devices.prefetch()
 
+        # Start hyperlocal awareness monitor automatically (unless emergency stop is active)
+        try:
+            from core.security_hub import is_emergency_stopped
+            if not is_emergency_stopped():
+                from core.nearby_alerts import AWARENESS_MONITOR
+                AWARENESS_MONITOR.start()
+        except Exception:
+            pass
+
         # Start dashboard (optional — needs: pip install fastapi "uvicorn[standard]" cryptography)
         try:
             from dashboard.server import DashboardServer

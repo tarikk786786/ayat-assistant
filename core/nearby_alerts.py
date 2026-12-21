@@ -12,7 +12,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from core.security_hub import is_permitted
+from core.security_hub import is_emergency_stopped, is_permitted
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 ALERTS_CFG_FILE = BASE_DIR / "config" / "nearby_alerts.json"
@@ -201,6 +201,20 @@ def fetch_nearby_news_and_alerts(
     ig_items = (search_web_ddg(f"site:instagram.com {target} alert OR news", limit=2).get("results") or []) if "instagram" in active else []
     fb_items = (search_web_ddg(f"site:facebook.com {target} traffic OR alert", limit=2).get("results") or []) if "facebook" in active else []
 
+    # 3. RSSHub configured routes (connected directly into awareness pipeline)
+    rsshub_items: list[dict[str, str]] = []
+    rsshub_routes = list(cfg.get("rsshub_routes") or [])
+    for route in rsshub_routes[:5]:
+        r_str = str(route or "").strip()
+        if not r_str:
+            continue
+        r_res = fetch_rsshub_route(r_str, limit=3)
+        if r_res.get("ok"):
+            for e in (r_res.get("entries") or []):
+                t = str(e.get("title") or "").strip()
+                if t and not _CLICKBAIT_RE.search(t):
+                    rsshub_items.append({"title": t, "url": str(e.get("link") or ""), "route": r_str})
+
     sections: list[str] = [f"📍 {target.upper()} · {time.strftime('%I:%M %p').lstrip('0')}"]
 
     if weather.get("ok"):
@@ -243,6 +257,8 @@ def fetch_nearby_news_and_alerts(
         to_store.append({"tier": "social", "category": "facebook", "title": f.get("title", ""), "url": f.get("url", ""), "source": "Facebook Public", "urgency": 1})
     for g in ig_items:
         to_store.append({"tier": "social", "category": "instagram", "title": g.get("title", ""), "url": g.get("url", ""), "source": "Instagram Public", "urgency": 1})
+    for rh in rsshub_items:
+        to_store.append({"tier": "rsshub", "category": "rsshub", "title": rh.get("title", ""), "url": rh.get("url", ""), "source": f"RSSHub:{rh.get('route', '')}", "urgency": 2 if _URGENT_RE.search(rh.get("title", "")) else 1})
     new_urgent = _store_awareness_items(to_store)
 
     return {
@@ -253,6 +269,7 @@ def fetch_nearby_news_and_alerts(
         "youtube": yt_items,
         "facebook": fb_items,
         "instagram": ig_items,
+        "rsshub": rsshub_items,
         "new_urgent_count": len(new_urgent),
         "new_urgent": new_urgent,
         "digest": digest,
@@ -448,9 +465,11 @@ class AwarenessMonitor:
             self._stop_ev.set()
             return {"ok": True, "running": False}
 
-    def sync_now(self) -> dict[str, Any]:
-        if is_permitted("emergency_stop_active"):
+    def sync_now(self, force: bool = False) -> dict[str, Any]:
+        if is_emergency_stopped():
             return {"ok": False, "error": "Emergency stop active"}
+        if not force and self._paused:
+            return {"ok": False, "error": "Awareness monitor is paused"}
         res = fetch_nearby_news_and_alerts(limit=5)
         self._last_sync = time.time()
         if res.get("new_urgent") and not in_quiet_hours():
@@ -461,11 +480,16 @@ class AwarenessMonitor:
                     send_ntfy(f"AYAT {res.get('city', 'Local')} Alert", top["title"], priority="high")
             except Exception:
                 pass
-        return {"ok": True, "city": res.get("city"), "new_urgent": len(res.get("new_urgent", []))}
+        return {"ok": True, "city": res.get("city"), "added": len(res.get("headlines", [])) + len(res.get("rsshub", [])), "new_urgent": len(res.get("new_urgent", []))}
 
     def _loop(self) -> None:
         while not self._stop_ev.is_set():
-            if not self._paused and not is_permitted("emergency_stop_active"):
+            if is_emergency_stopped():
+                with self._lock:
+                    self._running = False
+                    self._stop_ev.set()
+                break
+            if not self._paused:
                 if time.time() - self._last_sync >= self._interval_sec:
                     try:
                         self.sync_now()
