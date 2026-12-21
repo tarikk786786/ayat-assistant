@@ -521,34 +521,29 @@ class AyatControlCenter(QWidget):
             def _start_inapp_call():
                 win = self.window()
                 cb = getattr(win, "on_remote_clicked", None) if win is not None else None
+                key_info = cb() if callable(cb) else None
                 def _work():
                     import socket
                     from dashboard.server import PORT, SECURE_PORT, DashboardServer
                     res = CALL_MANAGER.start_call("outgoing", "Desktop initiated")
                     p_num = SECURE_PORT if DashboardServer._ssl_enabled() else PORT
                     proto = "https" if DashboardServer._ssl_enabled() else "http"
-                    up = False
-                    try:
-                        with socket.create_connection(("127.0.0.1", p_num), timeout=0.25):
-                            up = True
-                    except OSError:
-                        up = False
-                    pin_note = ""
-                    if not up and callable(cb):
-                        r = cb()
-                        if isinstance(r, tuple) and len(r) >= 2:
-                            pin_note = f" Pairing PIN: {r[1]}."
                     try:
                         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
                         s.connect(("8.8.8.8", 80))
                         lan_ip = s.getsockname()[0]
                         s.close()
                     except Exception:
-                        lan_ip = "localhost"
+                        lan_ip = "127.0.0.1"
+                    pin = key_info[1] if isinstance(key_info, tuple) and len(key_info) >= 2 else ""
+                    auto_url = key_info[2] if isinstance(key_info, tuple) and len(key_info) >= 3 else f"{proto}://{lan_ip}:{p_num}"
                     res["lan_call_url"] = f"{proto}://{lan_ip}:{p_num}"
-                    res["note"] = f"Open {res['lan_call_url']} on your phone/browser to answer.{pin_note}"
+                    if pin:
+                        res["pairing_pin"] = pin
+                        res["auto_login_url"] = auto_url
+                    res["note"] = f"Open {auto_url} on your phone/browser to answer automatically."
                     return res
-                self._run_async(o12, _work, "Initiating AYAT In-App Call & checking mobile server...")
+                self._run_async(o12, _work, "Initiating AYAT In-App Call & generating pairing key...")
             def _dial_tel():
                 import re as _re
                 raw = phone_in.text().strip()
@@ -574,6 +569,7 @@ class AyatControlCenter(QWidget):
             def _open_web_call():
                 win = self.window()
                 cb = getattr(win, "on_remote_clicked", None) if win is not None else None
+                key_info = cb() if callable(cb) else None
                 def _work():
                     import socket, time as _t
                     from dashboard.server import PORT, SECURE_PORT, DashboardServer
@@ -585,21 +581,17 @@ class AyatControlCenter(QWidget):
                                 return True
                         except OSError:
                             return False
-                    pin_msg = ""
-                    if not _is_up() and callable(cb):
-                        res = cb()
-                        if isinstance(res, tuple) and len(res) >= 2:
-                            pin_msg = f" | Pairing PIN: {res[1]}"
-                        for _ in range(10):
-                            if _is_up():
-                                break
-                            _t.sleep(0.15)
+                    for _ in range(10):
+                        if _is_up():
+                            break
+                        _t.sleep(0.15)
                     if _is_up():
-                        url = f"{proto}://127.0.0.1:{p_num}"
+                        pin = key_info[1] if isinstance(key_info, tuple) and len(key_info) >= 2 else ""
+                        url = f"{proto}://127.0.0.1:{p_num}/auto-login?key={pin}" if pin else f"{proto}://127.0.0.1:{p_num}"
                         webbrowser.open(url)
-                        return f"Opened {url}{pin_msg}"
-                    return f"Could not bind port {p_num}. Click CONTROLS -> REMOTE CONTROL."
-                self._run_async(o12, _work, "Starting/checking mobile web call UI...")
+                        return f"Opened {url}" + (f" (Auto-paired PIN: {pin})" if pin else "")
+                    return f"Port {p_num} is not listening yet. Wait 5s after startup or click CONTROLS -> REMOTE CONTROL."
+                self._run_async(o12, _work, "Opening AYAT Web Call UI with auto-login...")
 
             l.addLayout(self._row(
                 self._btn("CALL HISTORY", lambda: o12.setPlainText(json.dumps(list_history(), indent=2))),
