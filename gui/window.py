@@ -1773,12 +1773,20 @@ class MainWindow(QMainWindow):
 
         def work():
             try:
-                from core.calling import notify_by_call
-                res = notify_by_call("AYAT quick call from desktop controls", priority="normal")
+                from core.call_manager import notify_by_call
+                res = notify_by_call(
+                    event_type="verified_alerts",
+                    reason="AYAT quick call from desktop controls",
+                    force=True,
+                )
                 ok = res.get("ok")
-                via = res.get("via") or res.get("transport") or "call"
-                detail = res.get("reason") or res.get("error") or res.get("status") or ""
-                self._log_sig.emit(f"SYS: Call {'initiated' if ok else 'status'} ({via}): {detail}".strip())
+                via = (
+                    "livekit" if (res.get("livekit") or {}).get("configured")
+                    else "asterisk" if (res.get("asterisk_ari") or {}).get("ok")
+                    else "call_manager"
+                )
+                detail = res.get("error") or (res.get("snapshot") or {}).get("state") or res.get("call_id") or ""
+                self._log_sig.emit(f"SYS: Call {'initiated' if ok else 'blocked/failed'} ({via}): {detail}".strip())
             except Exception as e:
                 self._log_sig.emit(f"SYS: Call failed: {e}")
 
@@ -1790,25 +1798,24 @@ class MainWindow(QMainWindow):
 
         def work():
             try:
-                from core.awareness_monitor import AWARENESS_MONITOR
+                from core.nearby_alerts import AWARENESS_MONITOR, list_awareness_items
                 sync_res = AWARENESS_MONITOR.sync_now(force=True)
-                items = AWARENESS_MONITOR.list_awareness_items(limit=10)
+                items = list_awareness_items(limit=10)
                 if items:
                     lines = []
                     for i, it in enumerate(items, 1):
                         title = str(it.get("title") or "").strip()
-                        src = str(it.get("source") or it.get("platform") or "").strip()
-                        urg = str(it.get("urgency") or "normal").upper()
+                        src = str(it.get("source") or it.get("category") or "").strip()
+                        urg = "URGENT" if int(it.get("urgency", 1)) >= 2 else "LOCAL"
                         url = str(it.get("url") or "").strip()
                         lines.append(f"{i}. [{urg}] {title}" + (f" ({src})" if src else "") + (f"\n   {url}" if url else ""))
                     self._content_sig.emit("NEARBY NEWS & ALERTS", "\n\n".join(lines))
-                    self._log_sig.emit(f"SYS: Loaded {len(items)} local awareness items (new: {sync_res.get('added', 0)}).")
+                    self._log_sig.emit(f"SYS: Loaded {len(items)} local awareness items (new urgent: {sync_res.get('new_urgent', 0)}).")
                 else:
-                    from actions.web_search import _news
-                    from core.nearby_alerts import get_alerts_config
+                    from core.nearby_alerts import fetch_nearby_news_and_alerts, get_alerts_config
                     city = str(get_alerts_config().get("city") or "Balasore").strip()
-                    txt = _news(f"{city} Odisha local news today")
-                    self._content_sig.emit(f"NEWS — {city}", txt)
+                    res = fetch_nearby_news_and_alerts(city=city, limit=6)
+                    self._content_sig.emit(f"NEWS — {city}", str(res.get("digest") or "No fresh local news right now."))
                     self._log_sig.emit(f"SYS: Loaded local news for {city}.")
             except Exception as e:
                 self._log_sig.emit(f"SYS: Local news sync failed: {e}")
@@ -1823,9 +1830,21 @@ class MainWindow(QMainWindow):
             try:
                 from core.system_diagnostics import run_system_doctor
                 rep = run_system_doctor()
-                summary = rep.get("summary") or f"passed={rep.get('passed', 0)}, failed={rep.get('failed', 0)}"
-                self._content_sig.emit("SYSTEM DOCTOR", str(rep.get("report_text") or summary))
-                self._log_sig.emit(f"SYS: System Doctor: {summary}")
+                status = rep.get("status", "UNKNOWN")
+                diag = rep.get("diagnostics") or {}
+                res = diag.get("resources") or {}
+                lines = [
+                    f"Status: {status}",
+                    f"App RAM: {res.get('app_ram_mb', '?')} MB | App CPU: {res.get('app_cpu_percent', '?')}%",
+                    f"System RAM Used: {res.get('system_ram_used_pct', '?')}% ({res.get('system_ram_avail_gb', '?')} GB free)",
+                    f"Disk Free: {res.get('disk_free_gb', '?')} GB",
+                ]
+                warns = rep.get("warnings") or []
+                if warns:
+                    lines.append("Warnings: " + "; ".join(str(w) for w in warns))
+                txt = "\n".join(lines)
+                self._content_sig.emit("SYSTEM DOCTOR", txt)
+                self._log_sig.emit(f"SYS: System Doctor {status} — App RAM {res.get('app_ram_mb', '?')} MB, Disk Free {res.get('disk_free_gb', '?')} GB.")
             except Exception as e:
                 self._log_sig.emit(f"SYS: System Doctor failed: {e}")
 
