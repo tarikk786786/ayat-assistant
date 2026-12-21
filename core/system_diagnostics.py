@@ -128,3 +128,66 @@ def full_diagnostics() -> dict[str, Any]:
         "dependencies": check_dependencies(),
         "brain_integrity": verify_brain_integrity(),
     }
+
+
+def _check_sqlite_dbs() -> dict[str, Any]:
+    import sqlite3
+    results: dict[str, str] = {}
+    for db in sorted((BASE_DIR / "memory").glob("*.db")):
+        try:
+            con = sqlite3.connect(str(db), timeout=2.0)
+            row = con.execute("PRAGMA integrity_check").fetchone()
+            con.close()
+            results[db.name] = str(row[0]) if row else "unknown"
+        except Exception as exc:
+            results[db.name] = f"error: {exc}"
+    return results
+
+
+def _check_ports(ports: tuple[int, ...] = (8000, 8001, 9092)) -> dict[int, bool]:
+    import socket
+    out: dict[int, bool] = {}
+    for pt in ports:
+        try:
+            with socket.create_connection(("127.0.0.1", pt), timeout=0.3):
+                out[pt] = True
+        except OSError:
+            out[pt] = False
+    return out
+
+
+def run_system_doctor() -> dict[str, Any]:
+    """Integrated predictive & runtime System Doctor across core AYAT layers."""
+    diag = full_diagnostics()
+    dbs = _check_sqlite_dbs()
+    ports = _check_ports()
+    logs_mb = _dir_size_mb(BASE_DIR / "logs")
+    res = diag["resources"]
+
+    warnings: list[str] = []
+    if res.get("system_ram_used_pct", 0) > 88:
+        warnings.append(f"High system RAM usage ({res['system_ram_used_pct']}%)")
+    if res.get("disk_free_gb", 99) < 5:
+        warnings.append(f"Low disk space ({res['disk_free_gb']} GB free)")
+    if logs_mb > 100:
+        warnings.append(f"Logs folder large ({logs_mb} MB)")
+    for db_name, status in dbs.items():
+        if status.lower() != "ok":
+            warnings.append(f"DB {db_name}: {status}")
+
+    ari_status: dict[str, Any] = {}
+    try:
+        from core.asterisk_bridge import ARI_CLIENT
+        ari_status = ARI_CLIENT.get_status()
+    except Exception as exc:
+        ari_status = {"ari_reachable": False, "error": str(exc)}
+
+    return {
+        "status": "WARNING" if warnings else "PASS",
+        "warnings": warnings,
+        "diagnostics": diag,
+        "sqlite_integrity": dbs,
+        "logs_mb": logs_mb,
+        "ports_open": ports,
+        "asterisk_ari": ari_status,
+    }

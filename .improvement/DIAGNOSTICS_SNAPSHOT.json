@@ -1,0 +1,122 @@
+{
+  "status": "PASS",
+  "warnings": [],
+  "diagnostics": {
+    "timestamp": "2026-12-21 13:40:38",
+    "resources": {
+      "pid": 36640,
+      "process_count": 1,
+      "app_ram_mb": 22.8,
+      "app_cpu_percent": 0.0,
+      "system_ram_used_pct": 84.8,
+      "system_ram_avail_gb": 2.38,
+      "disk_free_gb": 414.27,
+      "disk_used_pct": 54.1
+    },
+    "storage": {
+      "app_mb": 534.03,
+      "models_mb": 17.32,
+      "backups_mb": 0.04,
+      "memory_mb": 0.14,
+      "config_mb": 0.44
+    },
+    "audio": {
+      "ok": true,
+      "input_count": 19,
+      "output_count": 24,
+      "inputs": [
+        "Microsoft Sound Mapper - Input",
+        "Microphone Array (Intel\u00ae Smart ",
+        "Microphone (USB Audio Device)",
+        "Primary Sound Capture Driver",
+        "Microphone Array (Intel\u00ae Smart Sound Technology for Digital Microphones)",
+        "Microphone (USB Audio Device)"
+      ],
+      "outputs": [
+        "Microsoft Sound Mapper - Output",
+        "Headphones (BT-V09M)",
+        "Speakers (USB Audio Device)",
+        "Speakers (Realtek(R) Audio)",
+        "MON-0069 (HD Audio Driver for D",
+        "Primary Sound Driver"
+      ]
+    },
+    "dependencies": {
+      "PyQt6": true,
+      "google-genai": true,
+      "psutil": true,
+      "numpy": true,
+      "sounddevice": true,
+      "Pillow": true,
+      "httpx": true,
+      "pypdf": true,
+      "ddgs": true,
+      "playwright": true,
+      "opencv-python": true,
+      "mss": true,
+      "pyautogui": true,
+      "pywinauto": true,
+      "edge-tts": false,
+      "openwakeword": false,
+      "faster-whisper": false,
+      "mcp": false,
+      "pip-audit": false
+    },
+    "brain_integrity": {
+      "ok": true,
+      "files": {
+        "main.py": {
+          "ok": true,
+          "status": "intact",
+          "sha256": "c12ec028cd32f083"
+        },
+        "core/gemini.py": {
+          "ok": true,
+          "status": "intact",
+          "sha256": "c31a0d01c2cf4dc2"
+        },
+        "core/llm_client.py": {
+          "ok": true,
+          "status": "intact",
+          "sha256": "54734db111f162db"
+        },
+        "core/tasks/brain.py": {
+          "ok": true,
+          "status": "intact",
+          "sha256": "56641aaf705b4b0c"
+        },
+        "core/tasks/engine.py": {
+          "ok": true,
+          "status": "intact",
+          "sha256": "69743b53efba46fe"
+        },
+        "providers/engine_pipeline.py": {
+          "ok": true,
+          "status": "intact",
+          "sha256": "7b9a41b06266c59d"
+        }
+      }
+    }
+  },
+  "sqlite_integrity": {
+    "api_registry.db": "ok",
+    "knowledge_index.db": "ok"
+  },
+  "logs_mb": 0.0,
+  "ports_open": {
+    "8000": true,
+    "8001": true,
+    "9092": true
+  },
+  "asterisk_ari": {
+    "enabled": true,
+    "ari_reachable": false,
+    "asterisk_version": null,
+    "ari_error": "<urlopen error [WinError 10061] No connection could be made because the target machine actively refused it>",
+    "linphone_1002_state": "unknown",
+    "audiosocket_listening": false,
+    "audiosocket_port": 9092,
+    "active_sip_call": false,
+    "config_generated": true
+  }
+}
