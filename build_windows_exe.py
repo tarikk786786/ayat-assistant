@@ -6,14 +6,24 @@ excluding dev/test tools and never bundling user secrets or personal memories.
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-PYINSTALLER = ROOT / "evaluation" / ".venv" / "Scripts" / "pyinstaller.exe"
-BASE_SITE = Path(r"C:\Users\tarik\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\site-packages")
+PYINSTALLER = Path(os.environ.get("AYAT_PYINSTALLER") or (ROOT / "evaluation" / ".venv" / "Scripts" / "pyinstaller.exe"))
+def _detect_base_site() -> Path | None:
+    env_site = os.environ.get("AYAT_BUILD_SITE")
+    if env_site and Path(env_site).exists():
+        return Path(env_site)
+    import sysconfig
+    purelib = sysconfig.get_path("purelib")
+    if purelib and Path(purelib).exists():
+        return Path(purelib)
+    return None
+BASE_SITE = _detect_base_site()
 
 DATA_DIRS = [
     ("gui", "gui"),
@@ -63,9 +73,14 @@ def main() -> int:
 
     dist_dir = ROOT / "dist"
     build_dir = ROOT / "build"
-    for d in (dist_dir / "AYAT", build_dir / "AYAT"):
+    # Preserve existing runtime user data (config/, memory/, logs/, exports/, backups/)
+    # when rebuilding dist/AYAT; only clean PyInstaller internals and build cache.
+    for d in (dist_dir / "AYAT" / "_internal", build_dir / "AYAT"):
         if d.exists():
             shutil.rmtree(d, ignore_errors=True)
+    old_exe = dist_dir / "AYAT" / "AYAT.exe"
+    if old_exe.exists():
+        old_exe.unlink()
 
     cmd = [
         str(PYINSTALLER),

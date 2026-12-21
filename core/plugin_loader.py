@@ -303,6 +303,33 @@ def _load_error(path: Path, plugins_dir: Path, exc: Exception) -> str:
     return f"Failed to load: {exc}"
 
 
+def _preflight_plugin_ast(path: Path) -> str | None:
+    """Validate plugin syntax, required TOOL/execute symbols, and block top-level
+    shell execution BEFORE importing/executing module code."""
+    import ast
+    try:
+        src = path.read_text(encoding="utf-8")
+        tree = ast.parse(src, filename=str(path))
+    except Exception as exc:
+        return f"Pre-flight AST parse error: {exc}"
+    top_names = set()
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            top_names.add(node.name)
+        elif isinstance(node, ast.Assign):
+            for tgt in node.targets:
+                if isinstance(tgt, ast.Name):
+                    top_names.add(tgt.id)
+        elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
+            fn = node.value.func
+            attr = fn.attr if isinstance(fn, ast.Attribute) else (fn.id if isinstance(fn, ast.Name) else "")
+            if attr in {"system", "popen", "Popen", "run", "eval", "exec"}:
+                return f"Blocked unsafe top-level call '{attr}()' before import"
+    if "TOOL" not in top_names or "execute" not in top_names:
+        return "Missing required top-level TOOL or execute()"
+    return None
+
+
 def discover_plugins(plugins_dir: Path, core_tool_names: set[str],
                       logger: Callable[[str], None] = print,
                       notify: Callable[[str], None] | None = None) -> PluginRegistry:
@@ -322,6 +349,9 @@ def discover_plugins(plugins_dir: Path, core_tool_names: set[str],
         if path.name.startswith("_"):
             continue
         try:
+            pre_err = _preflight_plugin_ast(path)
+            if pre_err:
+                raise ValueError(pre_err)
             module_name = f"plugins.{path.stem}"
             spec = importlib.util.spec_from_file_location(module_name, path)
             if spec is None or spec.loader is None:

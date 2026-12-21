@@ -247,6 +247,17 @@ class AudioSocketServer:
         from core.call_manager import CALL_MANAGER, CallState
 
         peer = writer.get_extra_info("peername")
+        peer_ip = str(peer[0]) if isinstance(peer, tuple) and peer else ""
+        try:
+            import ipaddress
+            ip_obj = ipaddress.ip_address(peer_ip)
+            if not (ip_obj.is_loopback or ip_obj.is_private):
+                log.warning("Rejected non-private AudioSocket peer: %s", peer_ip)
+                writer.close()
+                return
+        except Exception:
+            writer.close()
+            return
         log.info("AudioSocket connected from %s", peer)
         self._active_writer = writer
         self._drain_outbound()

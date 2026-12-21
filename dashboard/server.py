@@ -1152,6 +1152,9 @@ class DashboardServer:
             try:
                 while True:
                     data = await websocket.receive_bytes()
+                    if not _valid(tok):
+                        await websocket.close(code=4001)
+                        break
                     if not CALL_MANAGER.check_audio_frame(data):
                         continue
                     if CALL_MANAGER.can_accept_audio():

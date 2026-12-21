@@ -403,13 +403,21 @@ def sync_worldwide_apis(force: bool = False) -> dict[str, Any]:
     return res
 
 
+_SCHEDULER_STOP = threading.Event()
+
+
 def start_api_hub_scheduler(log_fn: Optional[Callable[[str], None]] = None) -> None:
+    _SCHEDULER_STOP.clear()
+
     def _loop():
         time.sleep(8.0)
-        try:
-            r = sync_worldwide_apis(force=False)
-            if log_fn and r.get("added"):
-                log_fn(f"SYS: API Hub discovered {r['added']} new public APIs.")
-        except Exception:
-            pass
+        while not _SCHEDULER_STOP.is_set():
+            try:
+                r = sync_worldwide_apis(force=False)
+                if log_fn and r.get("added"):
+                    log_fn(f"SYS: API Hub discovered {r['added']} new public APIs.")
+            except Exception:
+                pass
+            _SCHEDULER_STOP.wait(timeout=3600.0)
+
     threading.Thread(target=_loop, name="ayat-apihub-sync", daemon=True).start()

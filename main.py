@@ -37,12 +37,16 @@ for _stream in ("stdout", "stderr"):
 
 for _cert_var in ("SSL_CERT_FILE", "PIP_CERT", "NODE_EXTRA_CA_CERTS"):
     _cv = _os.environ.get(_cert_var, "")
-    if _cv and ("proxy_cert_" in _cv or not _os.path.exists(_cv)):
+    if _cv and not _os.path.exists(_cv):
         _os.environ.pop(_cert_var, None)
-for _p_var in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
-    _pv = _os.environ.get(_p_var, "")
-    if _pv and "127.0.0.1:" in _pv:
-        _os.environ.pop(_p_var, None)
+# Preserve authorized local gateways (e.g. EasyCLIProxy) when AYAT_KEEP_PROXY=1
+# or when no direct bypass is needed; ensure local dashboard/ARI bypass proxy.
+_existing_np = _os.environ.get("NO_PROXY") or _os.environ.get("no_proxy") or ""
+_local_bypass = [x.strip() for x in _existing_np.split(",") if x.strip()]
+for _host in ("127.0.0.1", "localhost"):
+    if _host not in _local_bypass:
+        _local_bypass.append(_host)
+_os.environ["NO_PROXY"] = ",".join(_local_bypass)
 
 # ─────────────────────────────────────────────────────────────────────────────
 

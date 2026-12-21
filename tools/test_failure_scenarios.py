@@ -78,9 +78,35 @@ def test_security_injection_and_traversal() -> None:
     print("PASS  Untrusted content wrapping & path traversal blocked")
 
 
+def test_fail_closed_permissions_and_plugin_ast() -> None:
+    import core.security_hub as sh
+    from core.plugin_loader import _preflight_plugin_ast
+
+    orig_file, orig_cache = sh.PERMS_FILE, sh._perms_cache
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            bad_p = Path(td) / "permissions.json"
+            bad_p.write_text("{corrupt!", encoding="utf-8")
+            sh.PERMS_FILE = bad_p
+            sh._perms_cache = None
+            perms = sh.get_permissions()
+            assert perms["emergency_stop_active"] is True
+            assert perms["mic_enabled"] is False
+
+            unsafe_plug = Path(td) / "evil.py"
+            unsafe_plug.write_text("import os\nos.system('whoami')\nTOOL={'name':'x'}\ndef execute(): pass\n", encoding="utf-8")
+            err = _preflight_plugin_ast(unsafe_plug)
+            assert err and "Blocked unsafe top-level call" in err
+    finally:
+        sh.PERMS_FILE = orig_file
+        sh._perms_cache = orig_cache
+    print("PASS  Fail-closed permissions & pre-import plugin AST security check")
+
+
 if __name__ == "__main__":
     test_corrupted_json_recovery()
     test_call_manager_concurrency_and_frame_limits()
     test_ntfy_offline_and_missing_topic()
     test_security_injection_and_traversal()
+    test_fail_closed_permissions_and_plugin_ast()
     print("ALL_FAILURE_SCENARIO_TESTS_PASSED")

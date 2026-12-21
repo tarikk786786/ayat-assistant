@@ -57,8 +57,12 @@ def _load_perms() -> dict[str, Any]:
                 raw = json.loads(PERMS_FILE.read_text(encoding="utf-8"))
                 if isinstance(raw, dict):
                     data.update(raw)
+                else:
+                    raise ValueError("permissions.json is not a JSON object")
         except Exception:
-            pass
+            # Fail CLOSED on corrupt/unreadable permissions.json
+            data = {k: False for k in DEFAULT_PERMISSIONS}
+            data["emergency_stop_active"] = True
         _perms_cache = dict(data)
         _perms_mtime = mtime
         return data
