@@ -129,6 +129,11 @@ def trigger_emergency_stop(reason: str = "User triggered emergency stop") -> dic
         AWARENESS_MONITOR.stop()
     except Exception:
         pass
+    try:
+        from core.call_manager import CALL_MANAGER
+        CALL_MANAGER.emergency_stop()
+    except Exception:
+        pass
     audit_event("emergency_stop", {"reason": reason})
     return perms
 

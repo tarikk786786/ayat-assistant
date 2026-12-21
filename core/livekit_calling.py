@@ -1,5 +1,5 @@
 """
-core/livekit_calling.py — LiveKit WebRTC Personal Calling, Decision Engine & Remote Command Auth.
+core/livekit_calling.py — LiveKit WebRTC Personal Calling, Decision Engine & Cryptographic Remote Command Auth.
 
 Lightweight implementation (stdlib HS256 JWT + optional livekit-api) designed for
 8 GB i5 Windows PCs: audio-only by default, lazy-loaded, zero mandatory paid infra.
@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from core.security_hub import audit_event, is_emergency_stopped
+from core.security_hub import audit_event, is_emergency_stopped, is_permitted
 from memory.config_manager import load_api_keys
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -25,14 +25,35 @@ DEVICES_FILE = BASE_DIR / "memory" / "paired_devices.json"
 _lock = threading.RLock()
 _recent_decisions: dict[str, float] = {}
 _used_nonces: dict[str, float] = {}
+_call_timestamps: list[float] = []
+_approval_tickets: dict[str, dict[str, Any]] = {}
 
-CONSEQUENTIAL_COMMANDS = frozenset({
-    "send_email", "send_message", "delete_file", "run_shell", "shutdown", "restart", "git_push", "post_social"
-})
+# Strict remote command allowlist: command -> {params, required, permission, requires_approval}
+REMOTE_COMMAND_ALLOWLIST: dict[str, dict[str, Any]] = {
+    "local_news": {"params": {"city": str}, "required": (), "permission": None, "requires_approval": False},
+    "weather": {"params": {"city": str}, "required": (), "permission": None, "requires_approval": False},
+    "status": {"params": {}, "required": (), "permission": None, "requires_approval": False},
+    "task_progress": {"params": {}, "required": (), "permission": None, "requires_approval": False},
+    "reminders_list": {"params": {}, "required": (), "permission": None, "requires_approval": False},
+    "send_email": {"params": {"to": str, "subject": str, "body": str}, "required": ("to", "subject", "body"), "permission": None, "requires_approval": True},
+    "send_message": {"params": {"to": str, "text": str}, "required": ("to", "text"), "permission": None, "requires_approval": True},
+    "delete_file": {"params": {"path": str}, "required": ("path",), "permission": "file_control_enabled", "requires_approval": True},
+    "git_push": {"params": {"branch": str}, "required": ("branch",), "permission": None, "requires_approval": True},
+    "post_social": {"params": {"platform": str, "text": str}, "required": ("platform", "text"), "permission": None, "requires_approval": True},
+    "shutdown": {"params": {}, "required": (), "permission": None, "requires_approval": True},
+    "restart": {"params": {}, "required": (), "permission": None, "requires_approval": True},
+}
+
+CONSEQUENTIAL_COMMANDS = frozenset(k for k, v in REMOTE_COMMAND_ALLOWLIST.items() if v["requires_approval"])
 
 
 def _b64u(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _args_hash(command: str, args: dict[str, Any] | None) -> str:
+    canonical = json.dumps({"command": command, "args": args or {}}, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _load_devices() -> dict[str, dict[str, Any]]:
@@ -86,11 +107,11 @@ def get_livekit_status() -> dict[str, Any]:
 
 
 def pair_mobile_device(device_name: str, platform: str = "android") -> dict[str, Any]:
-    """Pair an Android/iOS/browser mobile companion with AYAT."""
+    """Pair an Android/iOS/browser mobile companion with AYAT using a revocable secret."""
     if is_emergency_stopped():
         return {"ok": False, "error": "Emergency stop is active."}
     dev_id = f"dev-{secrets.token_hex(6)}"
-    dev_secret = secrets.token_urlsafe(24)
+    dev_secret = secrets.token_urlsafe(32)
     rec = {
         "device_id": dev_id,
         "name": str(device_name or "Mobile").strip()[:64],
@@ -117,6 +138,60 @@ def revoke_mobile_device(device_id: str) -> dict[str, Any]:
     return {"ok": True, "device_id": device_id, "revoked": True}
 
 
+def verify_device_identity(device_id: str, device_secret: str) -> tuple[bool, str]:
+    """Cryptographically verify paired device possession of secret and non-revoked status."""
+    if not device_id or not device_secret:
+        return False, "Missing device_id or device_secret proof."
+    dev = _load_devices().get(device_id)
+    if not dev or dev.get("revoked"):
+        return False, "Unauthorized or revoked device."
+    expected = str(dev.get("secret_sha256") or "")
+    provided = hashlib.sha256(device_secret.encode("utf-8")).hexdigest()
+    if not expected or not hmac.compare_digest(expected, provided):
+        return False, "Invalid device authentication credential."
+    return True, ""
+
+
+def create_approval_ticket(device_id: str, command: str, args: dict[str, Any] | None = None, ttl_sec: int = 120) -> dict[str, Any]:
+    """Issue a server-side, one-time approval ticket bound to exact (device_id, command, args)."""
+    if is_emergency_stopped():
+        return {"ok": False, "error": "Emergency stop is active."}
+    cmd = (command or "").strip().lower()
+    if cmd not in REMOTE_COMMAND_ALLOWLIST:
+        return {"ok": False, "error": f"Command '{cmd}' is not in allowlist."}
+    tid = f"apr-{secrets.token_urlsafe(16)}"
+    ah = _args_hash(cmd, args)
+    with _lock:
+        _approval_tickets[tid] = {
+            "device_id": device_id,
+            "command": cmd,
+            "args_hash": ah,
+            "expires_at": time.monotonic() + max(15, min(int(ttl_sec), 600)),
+            "used": False,
+        }
+    audit_event("approval_ticket_issued", {"device_id": device_id, "command": cmd, "ticket_id": tid[:12]})
+    return {"ok": True, "ticket_id": tid, "command": cmd, "ttl_sec": ttl_sec}
+
+
+def _consume_approval_ticket(ticket_id: str, device_id: str, command: str, args: dict[str, Any] | None) -> bool:
+    if not ticket_id:
+        return False
+    ah = _args_hash(command, args)
+    now = time.monotonic()
+    with _lock:
+        t = _approval_tickets.get(ticket_id)
+        if not t or t.get("used") or now > float(t.get("expires_at", 0)):
+            return False
+        if not hmac.compare_digest(str(t["device_id"]), device_id):
+            return False
+        if not hmac.compare_digest(str(t["command"]), command):
+            return False
+        if not hmac.compare_digest(str(t["args_hash"]), ah):
+            return False
+        t["used"] = True
+        return True
+
+
 def _sign_livekit_jwt(api_key: str, api_secret: str, identity: str, room: str, ttl_sec: int = 300) -> str:
     now = int(time.time())
     header = {"alg": "HS256", "typ": "JWT"}
@@ -140,15 +215,14 @@ def _sign_livekit_jwt(api_key: str, api_secret: str, identity: str, room: str, t
     return f"{seg1}.{seg2}.{_b64u(sig)}"
 
 
-def issue_livekit_token(device_id: str, room_name: str = "", ttl_sec: int = 300) -> dict[str, Any]:
-    """Issue a short-lived LiveKit room token for an authorized, non-revoked device."""
+def issue_livekit_token(device_id: str, room_name: str = "", *, device_secret: str = "", ttl_sec: int = 300) -> dict[str, Any]:
+    """Issue a short-lived LiveKit room token after cryptographic device authentication."""
     if is_emergency_stopped():
         return {"ok": False, "error": "Emergency stop is active."}
-    devs = _load_devices()
-    dev = devs.get(device_id)
-    if not dev or dev.get("revoked"):
-        audit_event("livekit_unauthorized_token_req", {"device_id": device_id})
-        return {"ok": False, "error": "Unauthorized or revoked device."}
+    ok, err = verify_device_identity(device_id, device_secret)
+    if not ok:
+        audit_event("livekit_unauthorized_token_req", {"device_id": device_id, "reason": err})
+        return {"ok": False, "error": err}
     lk = get_livekit_config()
     if not (lk["url"] and lk["api_key"] and lk["api_secret"]):
         return {"ok": False, "state": "NOT CONFIGURED", "error": "LiveKit credentials not configured."}
@@ -163,21 +237,22 @@ def verify_remote_command(
     nonce: str,
     command: str,
     *,
-    approved: bool = False,
+    device_secret: str = "",
+    args: dict[str, Any] | None = None,
+    approval_ticket: str = "",
 ) -> dict[str, Any]:
-    """Authorize a remote command from a paired device with replay and approval checks."""
+    """Authorize a remote command using device auth, replay nonce, strict allowlist, schema & server-side approval."""
     if is_emergency_stopped():
         return {"ok": False, "error": "Emergency stop is active; remote commands disabled."}
-    devs = _load_devices()
-    dev = devs.get(device_id)
-    if not dev or dev.get("revoked"):
-        audit_event("remote_cmd_denied", {"device_id": device_id, "command": command, "reason": "unauthorized"})
-        return {"ok": False, "error": "Unauthorized or revoked device."}
+    ok, err = verify_device_identity(device_id, device_secret)
+    if not ok:
+        audit_event("remote_cmd_denied", {"device_id": device_id, "command": command, "reason": err})
+        return {"ok": False, "error": err}
     if not nonce or len(nonce) < 8:
         return {"ok": False, "error": "Missing or invalid replay nonce."}
+
     now = time.monotonic()
     with _lock:
-        # Prune old nonces (> 10 min)
         expired = [k for k, ts in _used_nonces.items() if now - ts > 600.0]
         for k in expired:
             _used_nonces.pop(k, None)
@@ -187,10 +262,32 @@ def verify_remote_command(
         _used_nonces[nkey] = now
 
     cmd = (command or "").strip().lower()
-    if cmd in CONSEQUENTIAL_COMMANDS and not approved:
-        return {"ok": False, "requires_approval": True, "error": f"Explicit approval required for '{cmd}'."}
+    spec = REMOTE_COMMAND_ALLOWLIST.get(cmd)
+    if spec is None:
+        audit_event("remote_cmd_denied", {"device_id": device_id, "command": cmd, "reason": "not_in_allowlist"})
+        return {"ok": False, "error": f"Command '{cmd}' is not in the remote command allowlist."}
+
+    payload = dict(args or {})
+    allowed_params: dict[str, type] = spec["params"]
+    for k, v in payload.items():
+        if k not in allowed_params:
+            return {"ok": False, "error": f"Unexpected parameter '{k}' for '{cmd}'."}
+        if not isinstance(v, allowed_params[k]):
+            return {"ok": False, "error": f"Invalid type for parameter '{k}' on '{cmd}'."}
+    for req_k in spec["required"]:
+        if req_k not in payload:
+            return {"ok": False, "error": f"Missing required parameter '{req_k}' for '{cmd}'."}
+
+    perm_key = spec.get("permission")
+    if perm_key and not is_permitted(perm_key):
+        return {"ok": False, "error": f"Permission '{perm_key}' is disabled."}
+
+    if spec["requires_approval"]:
+        if not _consume_approval_ticket(approval_ticket, device_id, cmd, payload):
+            return {"ok": False, "requires_approval": True, "error": f"Valid server-side approval ticket required for '{cmd}'."}
+
     audit_event("remote_cmd_authorized", {"device_id": device_id, "command": cmd})
-    return {"ok": True, "device_id": device_id, "command": cmd}
+    return {"ok": True, "device_id": device_id, "command": cmd, "args": payload}
 
 
 def evaluate_proactive_call(
@@ -199,14 +296,24 @@ def evaluate_proactive_call(
     summary: str,
     *,
     verified: bool = True,
+    record_call: bool = True,
 ) -> dict[str, Any]:
     """Decide whether AYAT should call (P0/P1), notify (P2), or defer to briefing (P3)."""
     if is_emergency_stopped():
         return {"action": "blocked", "reason": "Emergency stop is active."}
+
+    from core.call_manager import get_call_policy
+    policy = get_call_policy()
+    if not policy.get("allow_ayat_outbound", True):
+        return {"action": "notify", "priority": priority, "reason": "Outbound AYAT calls disabled by user policy."}
+
     prio = (priority or "P2").strip().upper()
     if not verified and prio == "P0":
-        # Never treat unverified news as an emergency
         prio = "P2"
+
+    triggers = policy.get("triggers") or {}
+    if event_type in triggers and not triggers.get(event_type):
+        return {"action": "notify", "priority": prio, "reason": f"Trigger '{event_type}' disabled by user policy."}
 
     dedup_key = hashlib.sha256(f"{event_type}:{summary}".encode("utf-8")).hexdigest()[:16]
     now = time.monotonic()
@@ -216,22 +323,25 @@ def evaluate_proactive_call(
             return {"action": "suppressed_duplicate", "priority": prio}
         _recent_decisions[dedup_key] = now
 
-    from core.call_manager import get_call_policy
-    policy = get_call_policy()
+        # Sliding 1-hour max_calls_per_hour cap
+        cutoff = now - 3600.0
+        _call_timestamps[:] = [t for t in _call_timestamps if t > cutoff]
+        max_per_hr = max(0, int(policy.get("max_calls_per_hour", 4)))
+
     hour = time.localtime().tm_hour
     qs = int(policy.get("quiet_start_hour", 23))
     qe = int(policy.get("quiet_end_hour", 7))
     in_quiet = (hour >= qs or hour < qe) if qs > qe else (qs <= hour < qe)
 
-    if prio == "P0":
-        return {"action": "call", "priority": "P0", "event_type": event_type, "summary": summary}
-    if prio == "P1":
-        if in_quiet:
-            return {"action": "notify", "priority": "P1", "reason": "Deferred call during quiet hours"}
-        triggers = policy.get("triggers") or {}
-        if event_type in triggers and not triggers.get(event_type):
-            return {"action": "notify", "priority": "P1", "reason": f"Trigger '{event_type}' disabled"}
-        return {"action": "call", "priority": "P1", "event_type": event_type, "summary": summary}
+    if prio in ("P0", "P1"):
+        if in_quiet and prio != "P0":
+            return {"action": "notify", "priority": prio, "reason": "Deferred call during quiet hours."}
+        with _lock:
+            if len(_call_timestamps) >= max_per_hr:
+                return {"action": "notify", "priority": prio, "reason": f"Hourly call limit reached ({max_per_hr}/hr)."}
+            if record_call:
+                _call_timestamps.append(now)
+        return {"action": "call", "priority": prio, "event_type": event_type, "summary": summary}
     if prio == "P2":
         return {"action": "notify", "priority": "P2", "event_type": event_type, "summary": summary}
     return {"action": "defer_briefing", "priority": "P3", "event_type": event_type, "summary": summary}

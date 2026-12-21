@@ -19,7 +19,7 @@ class HubBackendTests(unittest.TestCase):
             saved = update_settings({"language_style": "urdu", "daily_briefing_enabled": "false",
                                      "tts_speed": 1.2}, path=path, strict=True)
             self.assertIs(saved["daily_briefing_enabled"], False)
-            for invalid in ("perhaps", 1, None):
+            for invalid in ("perhaps", 2, None):
                 with self.assertRaises(ValueError):
                     update_settings({"daily_briefing_enabled": invalid, "language_style": "hindi"},
                                     path=path, strict=True)
@@ -28,6 +28,7 @@ class HubBackendTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     update_settings({"tts_speed": invalid}, path=path, strict=True)
             self.assertEqual(saved, load_settings(path))
+            self.assertFalse(update_settings({"daily_briefing_enabled": "0"}, path=path, strict=True)["daily_briefing_enabled"])
             for language in ("hindi", "urdu", "hindustani"):
                 self.assertEqual(update_settings({"language_style": language}, path=path, strict=True)
                                  ["language_style"], language)

@@ -85,18 +85,27 @@ def _atomic_write_json(path: Path, data: dict[str, Any]) -> None:
         raise
 
 
+def _parse_bool_strict(key: str, value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        low = value.strip().lower()
+        if low in ("true", "1", "yes", "on"):
+            return True
+        if low in ("false", "0", "no", "off"):
+            return False
+    if isinstance(value, int) and value in (0, 1):
+        return bool(value)
+    raise ValueError(f"Invalid boolean value {value!r} for '{key}'")
+
+
 def _validate_value(key: str, value: Any) -> Any:
     if key not in SETTINGS_SCHEMA:
         raise ValueError(f"Unknown setting key: '{key}'")
     spec = SETTINGS_SCHEMA[key]
     expected = spec["type"]
     if expected is bool:
-        if isinstance(value, bool):
-            val = value
-        elif isinstance(value, str) and value.strip().lower() in ("true", "false"):
-            val = value.strip().lower() == "true"
-        else:
-            raise ValueError(f"'{key}' must be a Boolean (true/false)")
+        val = _parse_bool_strict(key, value)
     elif expected is float:
         if isinstance(value, bool):
             raise ValueError(f"'{key}' must be a finite number")

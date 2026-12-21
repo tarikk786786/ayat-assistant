@@ -1,0 +1,24 @@
+name: AYAT CI
+
+on:
+  push:
+    branches: [main, ayat-upgrade]
+  pull_request:
+    branches: [main, ayat-upgrade]
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install lightweight test dependencies
+        run: python -m pip install --upgrade pip pytest pytest-asyncio ruff psutil httpx numpy
+      - name: Compile check
+        run: python -m py_compile main.py core/settings_service.py core/livekit_calling.py core/call_manager.py core/resource_governor.py core/security_hub.py core/nearby_alerts.py core/activepieces_gateway.py core/mcp_registry.py
+      - name: Ruff critical lint
+        run: ruff check core providers memory gui main.py --select F821,PLW0127,B006,E711,E712
+      - name: Run pytest suites
+        run: pytest tests/ -v

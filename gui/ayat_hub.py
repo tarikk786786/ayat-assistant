@@ -153,6 +153,45 @@ class AyatControlCenter(QWidget):
             log.exception("AYAT Hub completion handler failed")
             target.setPlainText("The operation finished, but its result could not be displayed.")
 
+    def _format_memory_human(self, mem: dict) -> str:
+        """Render AYAT long-term memory as clean grouped sections without raw JSON."""
+        from core.hub_support import redact_diagnostics
+        mem = redact_diagnostics(mem)
+        if getattr(self, "_dev_mode", False):
+            return json.dumps(mem, indent=2, ensure_ascii=False)
+        sections: list[str] = []
+        order = ("identity", "preferences", "projects", "relationships", "wishes", "notes", "feedback", "sessions")
+        keys = [k for k in order if k in mem] + [k for k in mem if k not in order]
+        for cat in keys:
+            data = mem.get(cat)
+            if not data:
+                continue
+            lines = [cat.replace("_", " ").upper()]
+            if isinstance(data, dict):
+                for k, v in data.items():
+                    if isinstance(v, dict):
+                        val = str(v.get("value") or "").strip()
+                        upd = str(v.get("updated") or v.get("ts") or "").strip()
+                        suffix = f"  ({upd})" if upd else ""
+                        if k.startswith("fb_"):
+                            lines.append(f"  • {val}{suffix}")
+                        else:
+                            label = str(k).replace("_", " ").title()
+                            lines.append(f"  • {label}: {val}{suffix}")
+                    else:
+                        label = str(k).replace("_", " ").title()
+                        lines.append(f"  • {label}: {v}")
+            elif isinstance(data, list):
+                for item in data[-10:]:
+                    if isinstance(item, dict):
+                        dt = str(item.get("date") or item.get("ts") or "").strip()
+                        sm = str(item.get("summary") or item.get("text") or item).strip()
+                        lines.append(f"  • {sm}" + (f"  ({dt})" if dt else ""))
+                    else:
+                        lines.append(f"  • {item}")
+            sections.append("\n".join(lines))
+        return "\n\n".join(sections) if sections else "No memories saved yet. Add a preference above!"
+
     def _format_human(self, val: object, indent: int = 0) -> str:
         """Readable results; raw JSON is opt-in via diagnostics format."""
         if indent == 0:
@@ -588,12 +627,12 @@ class AyatControlCenter(QWidget):
 
         def _t5():
             # 6. Memory & Preferences (reads actual memory/long_term.json!)
-            p, l = self._page("Memory & Preferences (memory/long_term.json)")
+            p, l = self._page("Memory & Preferences")
             mem_k = self._inp("Memory key (e.g. favorite_food)"); mem_v = self._inp("Value (e.g. Biryani)")
             o6 = self._out()
             def _m_ref():
                 from memory.memory_manager import load_memory
-                self._display(o6, load_memory())
+                o6.setPlainText(self._format_memory_human(load_memory()))
             def _m_add():
                 from memory.memory_manager import remember
                 if mem_k.text().strip():
@@ -614,7 +653,7 @@ class AyatControlCenter(QWidget):
             def _m_dedup():
                 from memory.memory_manager import deduplicate_memory
                 res = deduplicate_memory()
-                self._display(o6, {"deduplication": res, "memory": __import__("memory.memory_manager", fromlist=["x"]).load_memory()})
+                o6.setPlainText(self._format_human({"deduplication": res}) + "\n\n" + self._format_memory_human(__import__("memory.memory_manager", fromlist=["x"]).load_memory()))
             def _m_exp():
                 from memory.memory_manager import export_memory
                 o6.setPlainText(f"Exported long-term memory to:\n{export_memory()}")
