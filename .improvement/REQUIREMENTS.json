@@ -1,0 +1,12 @@
+{
+  "requirements": [
+    {"id": "REQ-ARCH-01", "name": "Single Authoritative Backend & PyQt6 UI", "status": "PASS"},
+    {"id": "REQ-AI-01", "name": "Multi-Provider AI Brain & Non-Recursive Failover", "status": "PASS"},
+    {"id": "REQ-CALL-01", "name": "In-App Full-Duplex HTTPS/WSS Phone Calling", "status": "PASS"},
+    {"id": "REQ-CALL-02", "name": "Asterisk AudioSocket + ARI + ntfy Fallback", "status": "PASS"},
+    {"id": "REQ-CALL-03", "name": "Real Linphone Android/iOS Physical Phone Call", "status": "BLOCKED"},
+    {"id": "REQ-SEC-01", "name": "Secret-Free Git HEAD & Production EXE", "status": "PASS"},
+    {"id": "REQ-SEC-02", "name": "Trivy CVE DB Scan", "status": "BLOCKED"},
+    {"id": "REQ-BUILD-01", "name": "Windows Production EXE Build & Launch", "status": "PASS"}
+  ]
+}

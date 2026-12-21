@@ -1,0 +1,19 @@
+[
+  {
+    "timestamp": "2026-12-21T13:08:00+05:30",
+    "commit": "f9ef894",
+    "cold_import_sec": 1.661,
+    "live_rss_mb": 269.3,
+    "exe_size_mb": 23.66,
+    "dist_size_mb": 434.03,
+    "exe_launch_ram_mb": 97.8,
+    "exe_threads": 28
+  },
+  {
+    "timestamp": "2026-12-21T13:15:00+05:30",
+    "commit": "37b82ab",
+    "live_rss_mb": 248.7,
+    "asterisk_ari_reachable": true,
+    "ports_listening": [8000, 8001, 9092]
+  }
+]

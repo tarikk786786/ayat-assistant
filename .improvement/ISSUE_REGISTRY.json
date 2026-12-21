@@ -1,0 +1,13 @@
+{
+  "resolved": [
+    {"id": "ISS-001", "file": "dashboard/server.py", "summary": "Fixed 9 F821 undefined 'port' errors in Linux firewall helper"},
+    {"id": "ISS-002", "file": "core/screenview.py", "summary": "Removed PLW0127 self-assignment"},
+    {"id": "ISS-003", "file": "dashboard/static/app.html", "summary": "Fixed Speaker/Earpiece killing playback and missing call_state WS handler"},
+    {"id": "ISS-004", "file": "core/asterisk_bridge.py", "summary": "Fixed setup_asterisk_config return dict, LF line endings, 0.0.0.0 AudioSocket bind, and proxy bypass"}
+  ],
+  "open_blocked": [
+    {"id": "BLK-001", "summary": "Linphone 1002 physical phone registration pending user sign-in"},
+    {"id": "BLK-002", "summary": "Trivy DB mirror.gcr.io timed out"},
+    {"id": "BLK-003", "summary": "Physical microphone hardware unavailable in headless session"}
+  ]
+}

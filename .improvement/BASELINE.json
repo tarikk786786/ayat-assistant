@@ -1,0 +1,10 @@
+{
+  "measured_at": "2026-12-21T13:08:00+05:30",
+  "live_pythonw_rss_mb": 269.3,
+  "live_pythonw_threads": 52,
+  "cold_module_import_sec": 1.661,
+  "ruff_f821_plw0127_before": 10,
+  "ruff_f821_plw0127_after": 0,
+  "test_suites_passed": 9,
+  "test_suites_failed": 0
+}

@@ -724,6 +724,12 @@ class AyatControlCenter(QWidget):
                 self._btn("DISCOVER UPGRADES", lambda: self._run_async(o15, lambda: __import__("core.continuous_discovery", fromlist=["x"]).run_discovery_sweep(True), "Running open-source & model discovery sweep...")),
                 self._btn("RUN OODA", lambda: self._run_async(o15, lambda: __import__("core.ooda_improver", fromlist=["x"]).run_ooda_cycle(True), "Running OODA self-improvement evaluation...")),
             ))
+            l.addLayout(self._row(
+                self._btn("SCORECARD & STATUS", lambda: self._run_async(o15, lambda: __import__("core.improvement_controller", fromlist=["x"]).IMPROVEMENT_CONTROLLER.status(), "Computing evidence-based Quality Scorecard...")),
+                self._btn("START MONITOR", lambda: o15.setPlainText(json.dumps(__import__("core.improvement_controller", fromlist=["x"]).IMPROVEMENT_CONTROLLER.start(), indent=2))),
+                self._btn("PAUSE MONITOR", lambda: o15.setPlainText(json.dumps(__import__("core.improvement_controller", fromlist=["x"]).IMPROVEMENT_CONTROLLER.pause(), indent=2))),
+                self._btn("HEALTH CHECK", lambda: self._run_async(o15, lambda: __import__("core.improvement_controller", fromlist=["x"]).IMPROVEMENT_CONTROLLER.run_health_check_now(), "Running resource-guarded health check...")),
+            ))
             l.addWidget(o15, 1); self._tab_loaders[14] = _b_dash
 
             return p

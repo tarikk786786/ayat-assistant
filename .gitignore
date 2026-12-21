@@ -66,6 +66,7 @@ config/nearby_alerts.json
 config/improvement_history.json
 config/model_upgrades.json
 config/upgrade_state.json
+config/improvement_controller.json
 config/mcp_registry.json
 memory/call_history.json
 memory/memory.json

@@ -1,0 +1,19 @@
+{
+  "completed": [
+    "audit_static_f821_plw0127",
+    "fix_app_html_phone_call_ui_and_speaker_gain",
+    "integrate_asterisk_audiosocket_ari_linphone_ntfy",
+    "install_and_start_asterisk_wsl2",
+    "build_and_verify_secret_free_windows_exe",
+    "write_audit_and_verification_reports"
+  ],
+  "pending": [
+    "implement_improvement_controller_and_scorecard",
+    "run_regression_and_wire_hub_controls"
+  ],
+  "blocked": [
+    "linphone_real_phone_sip_registration_and_call",
+    "trivy_vuln_db_mirror_download",
+    "physical_microphone_real_ear_evaluation"
+  ]
+}
