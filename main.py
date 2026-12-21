@@ -47,6 +47,11 @@ if not _os.environ.get("SSL_CERT_FILE"):
             _os.environ["SSL_CERT_FILE"] = _ca
     except Exception:
         pass
+try:
+    import truststore as _truststore
+    _truststore.inject_into_ssl()
+except Exception:
+    pass
 # Preserve authorized local gateways (e.g. EasyCLIProxy) when AYAT_KEEP_PROXY=1
 # or when no direct bypass is needed; ensure local dashboard/ARI bypass proxy.
 _existing_np = _os.environ.get("NO_PROXY") or _os.environ.get("no_proxy") or ""
@@ -94,7 +99,27 @@ from actions.proactive         import ProactiveEngine
 from actions.background_monitor import (
     add_monitor, remove_monitor, list_monitors, check_all as monitor_check_all,
 )
-from actions.web_search        import _news as _fetch_news_sync
+from actions.web_search        import _news as _web_news_fallback
+
+def _fetch_news_sync(topic: str = "") -> str:
+    """Authoritative startup local-awareness pipeline with verified cache fallback."""
+    try:
+        from core.nearby_alerts import fetch_nearby_news_and_alerts, get_alerts_config, list_awareness_items
+        city = str(get_alerts_config().get("city") or "Balasore").strip()
+        res = fetch_nearby_news_and_alerts(city=city, limit=6)
+        digest = str(res.get("digest") or "").strip()
+        if res.get("ok") and digest and (res.get("headlines") or res.get("rsshub") or res.get("youtube")):
+            return digest
+        cached = list_awareness_items(limit=5)
+        if cached:
+            lines = [f"📍 {city.upper()} (Cached Local Updates):"]
+            for idx, it in enumerate(cached, 1):
+                ts = time.strftime("%d %b %I:%M %p", time.localtime(it.get("fetched_at") or time.time()))
+                lines.append(f"  {idx}. {it.get('title', '')} ({it.get('source', 'Local')} · {ts})")
+            return "\n".join(lines)
+    except Exception as e:
+        print(f"[Briefing] Local awareness pipeline error: {e}")
+    return _web_news_fallback(topic or "Balasore Odisha local news today")
 from memory.config_manager     import (
     get_brief_enabled, get_media_resolution, get_proactive_audio_enabled,
     get_push_to_talk_enabled, get_thinking_enabled, get_turn_tuning, get_voice,
@@ -2540,7 +2565,7 @@ class JarvisLive:
                 news_text = ""
                 if news_done is not None:
                     try:
-                        news_text = await asyncio.wait_for(news_done, timeout=8.0)
+                        news_text = await asyncio.wait_for(news_done, timeout=20.0)
                     except Exception as e:
                         self.ui.write_log(f"SYS: News fetch timed out/failed: {e!r}")
                         news_text = ""

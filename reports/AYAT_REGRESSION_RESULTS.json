@@ -1,0 +1,18 @@
+{
+  "generated_at": "2026-12-21T23:06:00+05:30",
+  "ayat_doctor_full": {
+    "ok": true,
+    "pytest_rc": 0,
+    "upgrade_rc": 0,
+    "priority_rc": 0,
+    "ruff_rc": 0,
+    "duration_s": 7.51
+  },
+  "cold_start_local_news_runs": [
+    {"run": 1, "ok": true, "ms": 8362.4, "chars": 4784},
+    {"run": 2, "ok": true, "ms": 10575.9, "chars": 4546},
+    {"run": 3, "ok": true, "ms": 11196.5, "chars": 4174},
+    {"run": 4, "ok": true, "ms": 10161.6, "chars": 4174},
+    {"run": 5, "ok": true, "ms": 15132.1, "chars": 4412}
+  ]
+}

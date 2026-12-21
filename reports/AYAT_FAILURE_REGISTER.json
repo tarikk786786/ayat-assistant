@@ -1,0 +1,40 @@
+{
+  "generated_at": "2026-12-21T23:06:00+05:30",
+  "failures": [
+    {
+      "id": "FAIL-001",
+      "component": "main.py / SSL",
+      "root_cause": "uv Python 3.12 on Windows did not trust Windows Root CA certificates via SSL_CERT_FILE alone",
+      "fix": "Added truststore.inject_into_ssl() at startup in main.py",
+      "status": "VERIFIED WORKING"
+    },
+    {
+      "id": "FAIL-002",
+      "component": "main.py / Startup News",
+      "root_cause": "_fetch_news_sync called actions.web_search._news('top world news today') and timed out at 8s",
+      "fix": "Replaced with authoritative local-awareness pipeline (fetch_nearby_news_and_alerts + SQLite cache fallback) and 20s timeout",
+      "status": "VERIFIED WORKING"
+    },
+    {
+      "id": "FAIL-003",
+      "component": "core/nearby_alerts.py",
+      "root_cause": "SQLite connections were closed only on happy path without try/finally",
+      "fix": "Added try/finally connection cleanup in _record_source_health, _store_awareness_items, list_awareness_items, mark_all_awareness_read",
+      "status": "VERIFIED WORKING"
+    },
+    {
+      "id": "FAIL-004",
+      "component": "providers/tts_kokoro.py",
+      "root_cause": "Neither kokoro nor edge_tts installed in uv Python runtime",
+      "fix": "None (optional package installation required by user)",
+      "status": "BLOCKED - USER ACTION REQUIRED"
+    },
+    {
+      "id": "FAIL-005",
+      "component": "core/multi_brain.py (groq)",
+      "root_cause": "Configured GROQ_API_KEY returned Invalid API Key (401)",
+      "fix": "None (valid key required by user)",
+      "status": "FAILED"
+    }
+  ]
+}
