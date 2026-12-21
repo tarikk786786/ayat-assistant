@@ -899,9 +899,21 @@ class DashboardServer:
             """The client address a throttle counts against."""
             return (getattr(getattr(req, "client", None), "host", "") or "unknown")
 
+        @app.get("/sw.js")
+        @app.get("/service-worker.js")
+        async def unregister_stale_sw():
+            from fastapi.responses import Response
+            js = (
+                "self.addEventListener('install',()=>self.skipWaiting());"
+                "self.addEventListener('activate',e=>e.waitUntil("
+                "caches.keys().then(ks=>Promise.all(ks.map(k=>caches.delete(k))))"
+                ".then(()=>self.registration.unregister())));")
+            return Response(js, media_type="application/javascript",
+                            headers={"Cache-Control": "no-store"})
+
         @app.get("/login", response_class=HTMLResponse)
         async def login_page():
-            return HTMLResponse(self._login_html)
+            return HTMLResponse(self._login_html, headers={"Cache-Control": "no-store"})
 
         @app.get("/", response_class=HTMLResponse)
         async def index():
@@ -911,7 +923,7 @@ class DashboardServer:
             html = (self._app_html
                     .replace("__IP__", self._ip)
                     .replace("__PORT__", str(PORT)))
-            return HTMLResponse(html)
+            return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
         @app.post("/login")
         async def login(req: Request):

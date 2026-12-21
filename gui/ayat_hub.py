@@ -541,7 +541,7 @@ class AyatControlCenter(QWidget):
                             break
                         _t.sleep(0.15)
                 if _is_up():
-                    url = f"{proto}://localhost:{p_num}"
+                    url = f"{proto}://127.0.0.1:{p_num}"
                     webbrowser.open(url)
                     return f"Opened {url}{pin_msg}"
                 return f"Could not bind port {p_num}. Click CONTROLS -> REMOTE CONTROL."
