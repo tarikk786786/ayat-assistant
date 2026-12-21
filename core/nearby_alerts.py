@@ -20,11 +20,15 @@ ALERTS_CFG_FILE = BASE_DIR / "config" / "nearby_alerts.json"
 
 def get_alerts_config() -> dict[str, Any]:
     default = {
-        "city": "Kolkata",
+        "city": "Balasore",
         "country": "India",
         "quiet_start_hour": 23,
         "quiet_end_hour": 7,
         "seen_ids": [],
+        "youtube_channels": [
+            {"name": "OTV (Odisha TV)", "channel_id": "UCCgLMMp4lv7fSD2sBz1Ai6Q"},
+            {"name": "Kanak News Odisha", "channel_id": "UC90RW5ZmBBqp4r2QIQxfACA"},
+        ],
     }
     try:
         if ALERTS_CFG_FILE.exists():
@@ -178,8 +182,22 @@ def fetch_nearby_news_and_alerts(
         headlines.sort(key=lambda x: (not x.get("urgent", False)))
         headlines = headlines[:limit]
 
-    # 2. Public YouTube / Facebook / Instagram updates (only shown if selected & non-empty)
-    yt_items = (search_web_ddg(f"site:youtube.com {target} breaking news", limit=3).get("results") or []) if "youtube" in active else []
+    # 2. Public YouTube (official zero-OAuth channel RSS + DDG) / Facebook / Instagram updates
+    yt_items: list[dict[str, str]] = []
+    if "youtube" in active:
+        for ch in (cfg.get("youtube_channels") or [])[:4]:
+            cid = str(ch.get("channel_id") or "").strip()
+            cname = str(ch.get("name") or "YouTube").strip()
+            if not cid:
+                continue
+            try:
+                f = fetch_rss_feed(f"https://www.youtube.com/feeds/videos.xml?channel_id={cid}", limit=2)
+                for e in (f.get("entries") or []):
+                    yt_items.append({"title": f"[{cname}] {e.get('title', '')}", "url": e.get("link", "")})
+            except Exception:
+                pass
+        if len(yt_items) < 3:
+            yt_items.extend(search_web_ddg(f"site:youtube.com {target} breaking news", limit=3).get("results") or [])
     ig_items = (search_web_ddg(f"site:instagram.com {target} alert OR news", limit=2).get("results") or []) if "instagram" in active else []
     fb_items = (search_web_ddg(f"site:facebook.com {target} traffic OR alert", limit=2).get("results") or []) if "facebook" in active else []
 
