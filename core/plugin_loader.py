@@ -320,13 +320,15 @@ def _preflight_plugin_ast(path: Path) -> str | None:
             for tgt in node.targets:
                 if isinstance(tgt, ast.Name):
                     top_names.add(tgt.id)
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            top_names.add(node.target.id)
         elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
             fn = node.value.func
             attr = fn.attr if isinstance(fn, ast.Attribute) else (fn.id if isinstance(fn, ast.Name) else "")
             if attr in {"system", "popen", "Popen", "run", "eval", "exec"}:
                 return f"Blocked unsafe top-level call '{attr}()' before import"
-    if "TOOL" not in top_names or "execute" not in top_names:
-        return "Missing required top-level TOOL or execute()"
+    if not ({"PLUGIN", "TOOL"} & top_names) or not ({"execute", "run"} & top_names):
+        return "Missing required top-level PLUGIN/TOOL or execute()/run()"
     return None
 
 
