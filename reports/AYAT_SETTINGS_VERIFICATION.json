@@ -1,0 +1,16 @@
+{
+  "generated_at": "2026-12-21T23:21:00+05:30",
+  "settings_service": "core/settings_service.py",
+  "storage_file": "config/ayat_personality.json",
+  "atomic_writes": true,
+  "change_listeners": true,
+  "verified_fields": {
+    "kokoro_voice": "VERIFIED WORKING (persisted hf_beta in test_settings_and_resources.py)",
+    "tts_speed": "VERIFIED WORKING (clamped/rounded float persisted)",
+    "resource_mode": "VERIFIED WORKING (auto/ultra_low_power/lightweight/balanced/performance)",
+    "daily_briefing_enabled": "VERIFIED WORKING (separated from proactive_checkins)",
+    "proactive_checkins": "VERIFIED WORKING",
+    "language_style": "VERIFIED WORKING (readable labels mapped to internal values)",
+    "unknown_keys": "VERIFIED WORKING (raises ValueError in strict mode; returns _validation_warnings otherwise)"
+  }
+}

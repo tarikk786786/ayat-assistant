@@ -1,0 +1,20 @@
+{
+  "generated_at": "2026-12-21T23:21:00+05:30",
+  "mode": "lightweight",
+  "snapshot": {
+    "system_ram_total_gb": 15.69,
+    "system_ram_avail_gb": 1.88,
+    "system_ram_used_pct": 88.0,
+    "system_cpu_pct": 21.3,
+    "ayat_ram_mb": 17.73,
+    "ayat_cpu_pct": 0.0,
+    "ayat_process_count": 1,
+    "background_threads": 1
+  },
+  "policy": {
+    "animation_fps": 12,
+    "awareness_interval_sec": 1800,
+    "camera_enabled": false,
+    "max_workers": 2
+  }
+}

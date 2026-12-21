@@ -106,21 +106,57 @@ class AyatControlCenter(QWidget):
         except RuntimeError:
             pass
 
-    def _run_async(self, out: QTextEdit, fn: Callable[[], object], loading_msg: str = "Loading...") -> None:
+    def _format_human(self, val: object, indent: int = 0) -> str:
+        """Render dicts/lists as readable Label: Value lines instead of raw JSON."""
+        if getattr(self, "_dev_mode", False):
+            return val if isinstance(val, str) else json.dumps(val, indent=2, default=str, ensure_ascii=False)
+        if isinstance(val, str):
+            return val
+        pad = "  " * indent
+        if isinstance(val, dict):
+            lines: list[str] = []
+            for k, v in val.items():
+                label = str(k).replace("_", " ").title()
+                if isinstance(v, (dict, list)):
+                    nested = self._format_human(v, indent + 1)
+                    lines.append(f"{pad}{label}:\n{nested}")
+                elif isinstance(v, bool):
+                    lines.append(f"{pad}{label}: {'Yes' if v else 'No'}")
+                else:
+                    lines.append(f"{pad}{label}: {v}")
+            return "\n".join(lines) or f"{pad}(empty)"
+        if isinstance(val, list):
+            if not val:
+                return f"{pad}(none)"
+            return "\n".join(f"{pad}- {self._format_human(x, indent + 1).lstrip()}" for x in val[:30])
+        return f"{pad}{val}"
+
+    def _run_async(self, out: QTextEdit, fn: Callable[[], object], loading_msg: str = "Loading...", key: str = "") -> None:
+        from concurrent.futures import ThreadPoolExecutor
+        if not hasattr(self, "_pool"):
+            self._pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="AyatHubPool")
+            self._inflight: set[int | str] = set()
+        dedup = key or id(out)
+        if dedup in self._inflight:
+            out.setPlainText("Already running — please wait...")
+            return
+        self._inflight.add(dedup)
         out.setPlainText(loading_msg)
 
         def _work():
             try:
                 res = fn()
-                txt = res if isinstance(res, str) else json.dumps(res, indent=2, default=str)
+                txt = self._format_human(res)
             except Exception as exc:
                 txt = f"Error: {type(exc).__name__}: {exc}"
+            finally:
+                self._inflight.discard(dedup)
             try:
                 self._async_sig.emit(out, txt)
             except RuntimeError:
                 pass
 
-        threading.Thread(target=_work, daemon=True, name="AyatHubWorker").start()
+        self._pool.submit(_work)
 
     def _ensure_tab_built(self, idx: int) -> None:
         if idx in self._tab_built or idx not in self._tab_builders:
@@ -195,24 +231,44 @@ class AyatControlCenter(QWidget):
     def _register_tabs(self):
         def _t0():
             # 1. Home & Companion (loads fast directly)
-            p, l = self._page("Home & Companion — AYAT Personality")
-            from core.voice_guard import get_personality_config, update_personality_config; cfg = get_personality_config()
+            p, l = self._page("Home & Companion — AYAT Personality & Preferences")
+            from core.settings_service import LANGUAGE_STYLE_LABELS, PERSONALITY_MODE_LABELS
             from core.voice_guard import LANGUAGE_STYLES, PERSONALITY_MODES, get_personality_config, update_personality_config
             cfg = get_personality_config()
-            mood = QComboBox(); mood.addItems(list(PERSONALITY_MODES)); mood.setCurrentText(cfg.get("mode", "affectionate"))
-            lang = QComboBox(); lang.addItems(list(LANGUAGE_STYLES)); lang.setCurrentText(cfg.get("language_style", "hinglish_indian"))
+            mood = QComboBox()
+            for m in PERSONALITY_MODES:
+                mood.addItem(PERSONALITY_MODE_LABELS.get(m, m.title()), m)
+            mood.setCurrentIndex(max(0, mood.findData(cfg.get("mode", "affectionate"))))
+            lang = QComboBox()
+            for ls in LANGUAGE_STYLES:
+                lang.addItem(LANGUAGE_STYLE_LABELS.get(ls, ls), ls)
+            lang.setCurrentIndex(max(0, lang.findData(cfg.get("language_style", "hinglish_indian"))))
             rlen = QComboBox(); rlen.addItems(["concise", "balanced", "detailed"]); rlen.setCurrentText(cfg.get("response_length", "balanced"))
             rdep = QComboBox(); rdep.addItems(["fast", "smart"]); rdep.setCurrentText(cfg.get("reasoning_depth", "smart"))
+            rmode = QComboBox()
+            for rk, rlbl in (
+                ("auto", "Auto (Adapt to Hardware)"),
+                ("ultra_low_power", "Ultra Low Power"),
+                ("lightweight", "Lightweight (8 GB i5)"),
+                ("balanced", "Balanced"),
+                ("performance", "Performance"),
+            ):
+                rmode.addItem(rlbl, rk)
+            rmode.setCurrentIndex(max(0, rmode.findData(cfg.get("resource_mode", "auto"))))
             isl = QCheckBox("Islamic Greetings & Duas"); isl.setChecked(bool(cfg.get("islamic_greetings", True)))
-            pro = QCheckBox("Proactive Check-ins & Daily Briefing"); pro.setChecked(bool(cfg.get("proactive_checkins", True)))
-            o1 = self._out(120); o1.setPlainText(json.dumps(cfg, indent=2))
+            pro = QCheckBox("Proactive Check-ins"); pro.setChecked(bool(cfg.get("proactive_checkins", True)))
+            brf = QCheckBox("Daily Local Briefing"); brf.setChecked(bool(cfg.get("daily_briefing_enabled", True)))
+            o1 = self._out(120); o1.setPlainText(self._format_human(cfg))
             l.addLayout(self._row(QLabel("Mood:"), mood, QLabel("Language:"), lang))
             l.addLayout(self._row(QLabel("Length:"), rlen, QLabel("Reasoning:"), rdep))
-            l.addLayout(self._row(isl, pro))
-            l.addWidget(self._btn("SAVE COMPANION SETTINGS", lambda: o1.setPlainText(json.dumps(update_personality_config(
-                mode=mood.currentText(), language_style=lang.currentText(),
+            l.addLayout(self._row(QLabel("Resource Mode:"), rmode))
+            l.addLayout(self._row(isl, pro, brf))
+            l.addWidget(self._btn("SAVE COMPANION SETTINGS", lambda: o1.setPlainText(self._format_human(update_personality_config(
+                mode=mood.currentData(), language_style=lang.currentData(),
                 response_length=rlen.currentText(), reasoning_depth=rdep.currentText(),
-                islamic_greetings=isl.isChecked(), proactive_checkins=pro.isChecked()), indent=2))))
+                resource_mode=rmode.currentData(),
+                islamic_greetings=isl.isChecked(), proactive_checkins=pro.isChecked(),
+                daily_briefing_enabled=brf.isChecked())))))
             l.addWidget(o1, 1)
 
 
@@ -232,10 +288,14 @@ class AyatControlCenter(QWidget):
             o2 = self._out()
 
             def _v_ref():
+                # Read Qt widget values on the GUI thread BEFORE entering worker pool
+                sel_voice = k_voice.currentText()
+                sel_speed = k_spd.text().strip() or "0.98"
+
                 def _work():
                     from core.system_diagnostics import audio_devices_summary
                     from core.voice_guard import get_voice_status
-                    return {"voice": get_voice_status(), "kokoro_default": k_voice.currentText(), "speed": k_spd.text().strip() or "0.98", "audio": audio_devices_summary()}
+                    return {"voice": get_voice_status(), "kokoro_default": sel_voice, "speed": sel_speed, "audio": audio_devices_summary()}
                 self._run_async(o2, _work, "Checking audio devices & voice status...")
 
             def _v_save():
@@ -620,7 +680,9 @@ class AyatControlCenter(QWidget):
             l.addLayout(self._row(
                 self._btn("SETUP ASTERISK + LINPHONE", _setup_asterisk),
                 self._btn("ASTERISK STATUS", lambda: self._run_async(o12, lambda: __import__("core.asterisk_bridge", fromlist=["x"]).ARI_CLIENT.get_status(), "Checking Asterisk ARI & Linphone 1002...")),
-                self._btn("CALL ME NOW", lambda: self._run_async(o12, lambda: __import__("core.call_manager", fromlist=["x"]).notify_by_call("verified_alerts", "Manual call from AYAT Hub", force=True), "Calling Tarik via Asterisk/Web/ntfy...")),
+                self._btn("CALL ME NOW", lambda: self._run_async(o12, lambda: __import__("core.call_manager", fromlist=["x"]).notify_by_call("verified_alerts", "Manual call from AYAT Hub", force=True), "Calling Tarik via LiveKit/Asterisk/Web/ntfy...")),
+                self._btn("LIVEKIT STATUS", lambda: self._run_async(o12, lambda: __import__("core.livekit_calling", fromlist=["x"]).get_livekit_status(), "Checking LiveKit status...")),
+                self._btn("PAIR MOBILE", lambda: self._run_async(o12, lambda: __import__("core.livekit_calling", fromlist=["x"]).pair_mobile_device("Tarik Mobile", "android"), "Generating LiveKit mobile pairing token...")),
                 self._btn("TEST NTFY FALLBACK", _test_ntfy),
             ))
             l.addWidget(o12, 1); self._tab_loaders[11] = _c_ref

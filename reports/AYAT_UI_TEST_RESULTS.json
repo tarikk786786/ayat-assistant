@@ -1,0 +1,10 @@
+{
+  "generated_at": "2026-12-21T23:21:00+05:30",
+  "control_center_sections_rendered": "18/18",
+  "consecutive_full_passes": [
+    {"pass": 1, "ok": true, "duration_s": 7.93, "pytest_rc": 0, "upgrade_rc": 0, "priority_rc": 0, "ruff_rc": 0},
+    {"pass": 2, "ok": true, "duration_s": 6.29, "pytest_rc": 0, "upgrade_rc": 0, "priority_rc": 0, "ruff_rc": 0},
+    {"pass": 3, "ok": true, "duration_s": 8.97, "pytest_rc": 0, "upgrade_rc": 0, "priority_rc": 0, "ruff_rc": 0}
+  ],
+  "remaining_hardware_or_dpi_checks": "BLOCKED - USER ACTION REQUIRED (manual multi-monitor 1024x768/4K & 100%-200% DPI visual inspection)"
+}

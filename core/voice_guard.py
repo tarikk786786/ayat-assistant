@@ -25,42 +25,26 @@ _lock = threading.RLock()
 PERSONALITY_MODES = ("affectionate", "cheerful", "playful", "caring", "serious")
 LANGUAGE_STYLES = ("hinglish_indian", "english_indian", "roman_urdu", "auto")
 
-DEFAULT_PERSONALITY: dict[str, Any] = {
-    "mode": "affectionate",
-    "language_style": "hinglish_indian",
-    "response_length": "balanced",  # concise | balanced | detailed
-    "reasoning_depth": "smart",     # fast | smart
-    "islamic_greetings": True,
-    "proactive_checkins": True,
-    "daily_briefing_enabled": True,
-    "wake_phrase": "Hey AYAT",
-    "continuous_mode": True,
-    "owner_verification_enabled": False,
-}
+from core.settings_service import (
+    LANGUAGE_STYLE_LABELS,
+    PERSONALITY_MODE_LABELS,
+    SETTINGS_SCHEMA,
+    default_settings,
+    load_settings,
+    update_settings,
+)
+
+DEFAULT_PERSONALITY: dict[str, Any] = default_settings()
 
 
 def get_personality_config() -> dict[str, Any]:
-    with _lock:
-        cfg = dict(DEFAULT_PERSONALITY)
-        try:
-            if PERSONALITY_FILE.exists():
-                raw = json.loads(PERSONALITY_FILE.read_text(encoding="utf-8"))
-                if isinstance(raw, dict):
-                    cfg.update(raw)
-        except Exception:
-            pass
-        return cfg
+    return load_settings(PERSONALITY_FILE)
 
 
 def update_personality_config(**kwargs: Any) -> dict[str, Any]:
-    with _lock:
-        cfg = get_personality_config()
-        for k, v in kwargs.items():
-            if k in DEFAULT_PERSONALITY:
-                cfg[k] = v
-        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-        PERSONALITY_FILE.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
-    audit_event("personality_update", kwargs)
+    """Validated, atomic update routed through core.settings_service (never discards kokoro_voice/tts_speed)."""
+    cfg = update_settings(kwargs, path=PERSONALITY_FILE, strict=False)
+    audit_event("personality_update", {k: v for k, v in kwargs.items() if k in SETTINGS_SCHEMA})
     return cfg
 
 
