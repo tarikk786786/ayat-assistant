@@ -111,7 +111,7 @@ async def read_audiosocket_frame(reader: asyncio.StreamReader) -> tuple[int, byt
 class AudioSocketServer:
     """Asyncio TCP server bridging Asterisk AudioSocket <-> AYAT voice engine."""
 
-    def __init__(self, host: str = "127.0.0.1", port: int = 9092) -> None:
+    def __init__(self, host: str = "0.0.0.0", port: int = 9092) -> None:
         self.host = host
         self.port = port
         self._thread: threading.Thread | None = None
@@ -346,8 +346,9 @@ class AsteriskARIClient:
             method=method,
             headers={"Authorization": f"Basic {auth}", "Accept": "application/json"},
         )
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with opener.open(req, timeout=timeout) as resp:
                 raw = resp.read().decode("utf-8", errors="replace")
                 return True, json.loads(raw) if raw else {}
         except urllib.error.HTTPError as exc:
@@ -536,6 +537,7 @@ qualify_frequency=30
 remove_existing=yes
 """,
         encoding="utf-8",
+        newline="\n",
     )
 
     (ASTERISK_DIR / "extensions.conf").write_text(
@@ -565,15 +567,17 @@ exten => 1001,1,NoOp(AYAT outbound call answered by Tarik)
  same => n,Hangup()
 """,
         encoding="utf-8",
+        newline="\n",
     )
 
     (ASTERISK_DIR / "http.conf").write_text(
         """[general]
 enabled=yes
-bindaddr=127.0.0.1
+bindaddr=0.0.0.0
 bindport=8088
 """,
         encoding="utf-8",
+        newline="\n",
     )
 
     (ASTERISK_DIR / "ari.conf").write_text(
@@ -587,6 +591,7 @@ read_only=no
 password={ari_pass}
 """,
         encoding="utf-8",
+        newline="\n",
     )
 
     (ASTERISK_DIR / "rtp.conf").write_text(
@@ -595,31 +600,57 @@ rtpstart=10000
 rtpend=10100
 """,
         encoding="utf-8",
+        newline="\n",
     )
 
     (ASTERISK_DIR / "install_asterisk_wsl.sh").write_text(
         """#!/usr/bin/env bash
 set -euo pipefail
-sudo apt-get update
-sudo DEBIAN_FRONTEND=noninteractive apt-get install -y asterisk
-CFG_DIR="$(cd "$(dirname "$0")" && pwd)"
-sudo cp "$CFG_DIR/pjsip.conf" /etc/asterisk/pjsip.conf
-sudo cp "$CFG_DIR/extensions.conf" /etc/asterisk/extensions.conf
-sudo cp "$CFG_DIR/http.conf" /etc/asterisk/http.conf
-sudo cp "$CFG_DIR/ari.conf" /etc/asterisk/ari.conf
-sudo cp "$CFG_DIR/rtp.conf" /etc/asterisk/rtp.conf
-if [ -d "$CFG_DIR/../certs" ]; then
-  sudo mkdir -p /etc/asterisk/certs
-  sudo cp "$CFG_DIR/../certs/jarvis.crt" /etc/asterisk/certs/ || true
-  sudo cp "$CFG_DIR/../certs/jarvis.key" /etc/asterisk/certs/ || true
+if ! command -v asterisk >/dev/null 2>&1; then
+  apt-get update
+  DEBIAN_FRONTEND=noninteractive apt-get install -y asterisk
 fi
-sudo chown -R asterisk:asterisk /etc/asterisk
-sudo systemctl enable asterisk || true
-sudo systemctl restart asterisk || sudo service asterisk restart
-echo "Asterisk configured and started for AYAT!"
+CFG_DIR="$(cd "$(dirname "$0")" && pwd)"
+WIN_HOST="$(ip route | awk '/default/ {print $3; exit}')"
+WIN_HOST="${WIN_HOST:-127.0.0.1}"
+cp "$CFG_DIR/pjsip.conf" /etc/asterisk/pjsip.conf
+sed "s/127\\.0\\.0\\.1:9092/${WIN_HOST}:9092/g" "$CFG_DIR/extensions.conf" > /etc/asterisk/extensions.conf
+cp "$CFG_DIR/http.conf" /etc/asterisk/http.conf
+cp "$CFG_DIR/ari.conf" /etc/asterisk/ari.conf
+cp "$CFG_DIR/rtp.conf" /etc/asterisk/rtp.conf
+if [ -d "$CFG_DIR/../certs" ]; then
+  mkdir -p /etc/asterisk/certs
+  cp "$CFG_DIR/../certs/jarvis.crt" /etc/asterisk/certs/ || true
+  cp "$CFG_DIR/../certs/jarvis.key" /etc/asterisk/certs/ || true
+fi
+chown -R asterisk:asterisk /etc/asterisk
+service asterisk restart || /usr/sbin/asterisk -f &
+sleep 1
+asterisk -rx "pjsip show endpoints" || true
+echo "Asterisk configured and started for AYAT (AudioSocket -> ${WIN_HOST}:9092)!"
 """,
         encoding="utf-8",
+        newline="\n",
     )
+
+
+def ensure_asterisk_running_wsl() -> dict[str, Any]:
+    """Auto-start Asterisk inside WSL2 Ubuntu if configured and not yet reachable."""
+    cfg = load_api_keys()
+    if not cfg.get("asterisk_enabled"):
+        return {"ok": False, "skipped": True, "reason": "asterisk_enabled is false"}
+    st = ARI_CLIENT.get_status()
+    if st.get("ari_reachable"):
+        return {"ok": True, "already_running": True, "status": st}
+    import subprocess
+    try:
+        r = subprocess.run(
+            ["wsl", "-d", "Ubuntu", "-u", "root", "--", "service", "asterisk", "start"],
+            capture_output=True, text=True, timeout=15,
+        )
+        return {"ok": r.returncode == 0, "stdout": r.stdout.strip(), "stderr": r.stderr.strip()}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
 
     return {
         "ok": True,

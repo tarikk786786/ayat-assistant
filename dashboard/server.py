@@ -1521,6 +1521,7 @@ class DashboardServer:
                     pass
             AUDIOSOCKET_SERVER.set_inbound_callback(_on_sip_audio)
             AUDIOSOCKET_SERVER.start()
+            _loop.run_in_executor(None, lambda: __import__("core.asterisk_bridge", fromlist=["x"]).ensure_asterisk_running_wsl())
         except Exception:
             pass
 
