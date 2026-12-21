@@ -909,11 +909,11 @@ class DashboardServer:
                 "caches.keys().then(ks=>Promise.all(ks.map(k=>caches.delete(k))))"
                 ".then(()=>self.registration.unregister())));")
             return Response(js, media_type="application/javascript",
-                            headers={"Cache-Control": "no-store"})
+                            headers={"Cache-Control": "no-store", "Clear-Site-Data": '"cache", "storage"'})
 
         @app.get("/login", response_class=HTMLResponse)
         async def login_page():
-            return HTMLResponse(self._login_html, headers={"Cache-Control": "no-store"})
+            return HTMLResponse(self._login_html, headers={"Cache-Control": "no-store", "Clear-Site-Data": '"cache", "storage"'})
 
         @app.get("/", response_class=HTMLResponse)
         async def index():
