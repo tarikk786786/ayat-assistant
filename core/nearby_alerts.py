@@ -149,7 +149,8 @@ def fetch_nearby_news_and_alerts(
 
     active = {s.lower() for s in sources} if sources is not None else {"weather", "news", "youtube", "instagram", "facebook"}
     cfg = get_alerts_config()
-    target = (city or detect_current_city_if_permitted() or cfg.get("city") or "Kolkata").strip()
+    saved_city = str(cfg.get("city") or "").strip()
+    target = (city or saved_city or detect_current_city_if_permitted() or "Balasore").strip()
     weather = fetch_city_weather(target) if "weather" in active else {"ok": False, "skipped": True}
 
     headlines: list[dict[str, str]] = []

@@ -105,6 +105,15 @@ def _play_audio_bytes(audio_bytes: bytes) -> None:
 # Engines
 # ---------------------------------------------------------------------------
 
+def pick_indian_female_edge_voice(text: str, default: str = "en-IN-NeerjaNeural") -> str:
+    """Select the best Indian female Edge-TTS voice for Hindi, Urdu, or Hinglish."""
+    if any("\u0900" <= ch <= "\u097f" for ch in text):
+        return "hi-IN-SwaraNeural"
+    if any("\u0600" <= ch <= "\u06ff" for ch in text):
+        return "ur-IN-GulNeural"
+    return default
+
+
 class EdgeTTSEngine:
     """Microsoft EdgeTTS – free, requires internet (Indian girl voice default)."""
 
@@ -122,7 +131,8 @@ class EdgeTTSEngine:
 
     async def _synth(self, text: str) -> bytes:
         import edge_tts
-        comm = edge_tts.Communicate(text, self.voice)
+        chosen_voice = pick_indian_female_edge_voice(text, self.voice)
+        comm = edge_tts.Communicate(normalize_hinglish_urdu(text), chosen_voice)
         buf  = bytearray()
         async for chunk in comm.stream():
             if chunk["type"] == "audio":
@@ -223,7 +233,16 @@ _URDU_HINGLISH_MAP = {
     "mashallah": "masha allah",
     "alhamdulillah": "alhamdu lillah",
     "assalamu alaikum": "assalamu alaikum,",
+    "walaikum assalam": "walaikum assalam,",
     "khayal rakhiye": "khayaal rakhiye,",
+    "subah bakhair": "subah bakhair,",
+    "shab bakhair": "shab bakhair,",
+    "shukriya": "shukriya,",
+    "ameen": "aameen,",
+    "jaan": "jaan,",
+    "zaroor": "zaroor",
+    "bilkul": "bilkul",
+    "theek hai": "theek hai,",
     "suniye": "suniye,",
     "achha": "achha,",
     "haanji": "haan ji,",
