@@ -497,8 +497,12 @@ class AyatControlCenter(QWidget):
             def _a_ref(): o11.setPlainText(json.dumps(get_account_statuses(), indent=2))
             def _a_save(): set_account_token(prov_box.currentText(), tok_in.text()); tok_in.clear(); _a_ref()
             def _a_rev(): revoke_account_token(prov_box.currentText()); _a_ref()
+            def _a_verify():
+                key = prov_box.currentText()
+                pid = next((x["id"] for x in PROVIDERS if x["key"] == key), "")
+                self._run_async(o11, lambda: __import__("core.accounts_hub", fromlist=["x"]).verify_account_connection(pid), f"Verifying live auth for {pid}...")
             l.addLayout(self._row(prov_box, tok_in))
-            l.addLayout(self._row(self._btn("SAVE TOKEN", _a_save), self._btn("REVOKE TOKEN", _a_rev), self._btn("REFRESH", _a_ref)))
+            l.addLayout(self._row(self._btn("SAVE TOKEN", _a_save), self._btn("REVOKE TOKEN", _a_rev), self._btn("VERIFY LIVE AUTH", _a_verify), self._btn("REFRESH", _a_ref)))
             l.addWidget(o11, 1); self._tab_loaders[10] = _a_ref
 
             return p
@@ -616,6 +620,7 @@ class AyatControlCenter(QWidget):
             l.addLayout(self._row(
                 self._btn("SETUP ASTERISK + LINPHONE", _setup_asterisk),
                 self._btn("ASTERISK STATUS", lambda: self._run_async(o12, lambda: __import__("core.asterisk_bridge", fromlist=["x"]).ARI_CLIENT.get_status(), "Checking Asterisk ARI & Linphone 1002...")),
+                self._btn("CALL ME NOW", lambda: self._run_async(o12, lambda: __import__("core.call_manager", fromlist=["x"]).notify_by_call("verified_alerts", "Manual call from AYAT Hub", force=True), "Calling Tarik via Asterisk/Web/ntfy...")),
                 self._btn("TEST NTFY FALLBACK", _test_ntfy),
             ))
             l.addWidget(o12, 1); self._tab_loaders[11] = _c_ref
@@ -675,6 +680,8 @@ class AyatControlCenter(QWidget):
             l.addLayout(self._row(
                 self._btn("START MONITOR", lambda: o13.setPlainText(json.dumps(__import__("core.nearby_alerts", fromlist=["x"]).AWARENESS_MONITOR.start(), indent=2))),
                 self._btn("PAUSE MONITOR", lambda: o13.setPlainText(json.dumps(__import__("core.nearby_alerts", fromlist=["x"]).AWARENESS_MONITOR.pause(), indent=2))),
+                self._btn("SYNC NOW", lambda: self._run_async(o13, lambda: __import__("core.nearby_alerts", fromlist=["x"]).AWARENESS_MONITOR.sync_now(), "Syncing hyperlocal awareness & alerts...")),
+                self._btn("UNREAD FEED", lambda: o13.setPlainText(json.dumps(__import__("core.nearby_alerts", fromlist=["x"]).list_awareness_items(unread_only=True), indent=2))),
                 self._btn("MONITOR STATUS", lambda: o13.setPlainText(json.dumps(__import__("core.nearby_alerts", fromlist=["x"]).AWARENESS_MONITOR.status(), indent=2))),
                 self._btn("MARK ALL READ", lambda: o13.setPlainText(json.dumps(__import__("core.nearby_alerts", fromlist=["x"]).mark_all_awareness_read(), indent=2))),
             ))
@@ -708,6 +715,8 @@ class AyatControlCenter(QWidget):
                 self._btn("MCP TOOLS", lambda: self._run_async(o14, lambda: __import__("core.mcp_registry", fromlist=["x"]).list_server_tools(m_name.text().strip() or "activepieces"), "Discovering MCP tools...")),
                 self._btn("REMOVE MCP", _m_del),
                 self._btn("ACTIVEPIECES", lambda: self._run_async(o14, lambda: __import__("core.activepieces_gateway", fromlist=["x"]).get_gateway_status(), "Checking Activepieces CE Gateway...")),
+                self._btn("DISCOVER AP", lambda: self._run_async(o14, lambda: __import__("core.activepieces_gateway", fromlist=["x"]).discover_activepieces_tools(), "Discovering Activepieces MCP tools...")),
+                self._btn("AP COMPOSE", lambda: o14.setPlainText(json.dumps(__import__("core.activepieces_gateway", fromlist=["x"]).generate_activepieces_docker_compose(), indent=2))),
                 self._btn("SYNC WORLD APIS", _api_sync),
                 self._btn("MY GITHUB", lambda: self._run_async(o14, lambda: __import__("core.dev_integrations", fromlist=["x"]).github_user_repos(), "Fetching GitHub repositories...")),
                 self._btn("MY VERCEL", lambda: self._run_async(o14, lambda: __import__("core.dev_integrations", fromlist=["x"]).vercel_list_projects(), "Fetching Vercel projects...")),
@@ -769,6 +778,7 @@ class AyatControlCenter(QWidget):
                 self._run_async(o17, lambda: __import__("core.system_diagnostics", fromlist=["x"]).full_diagnostics(), "Measuring CPU, RAM, storage, audio & dependencies...")
             l.addLayout(self._row(
                 self._btn("MEASURE DIAGNOSTICS", _d_ref),
+                self._btn("RUN SYSTEM DOCTOR", lambda: self._run_async(o17, lambda: __import__("core.system_diagnostics", fromlist=["x"]).run_system_doctor(), "Running integrated System Doctor (SQLite, ports, ARI, brain)...")),
                 self._btn("PRUNE OLD BACKUPS", lambda: self._run_async(o17, lambda: __import__("core.system_diagnostics", fromlist=["x"]).prune_storage(), "Pruning old backups...")),
             ))
             l.addWidget(o17, 1); self._tab_loaders[16] = _d_ref
