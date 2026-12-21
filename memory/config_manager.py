@@ -144,15 +144,17 @@ def save_assistant_config(assistant_name: str, user_name: str) -> None:
 # ── Assistant voice ──────────────────────────────────────────────────────────
 # Gemini Live prebuilt voices. Names are proper nouns — identical in every
 # language, so this list is safe to show verbatim in any locale.
-AVAILABLE_VOICES = ["Aoede", "Kore", "Leda", "Zephyr", "Puck", "Charon", "Fenrir"]
-DEFAULT_VOICE    = "Aoede"
+from core.language_policy import DEFAULT_FEMALE_GEMINI_VOICE, FEMALE_GEMINI_VOICES
+
+FEMALE_VOICES    = list(FEMALE_GEMINI_VOICES)
+AVAILABLE_VOICES = list(FEMALE_GEMINI_VOICES)
+DEFAULT_VOICE    = DEFAULT_FEMALE_GEMINI_VOICE
 
 
 def get_voice() -> str:
-    """Return the configured Live voice, falling back to the default if unset
-    or if the stored value is not a voice we recognise."""
+    """Return the configured female Live voice, never falling back to a male voice."""
     v = load_api_keys().get("voice_name", DEFAULT_VOICE) or DEFAULT_VOICE
-    return v if v in AVAILABLE_VOICES else DEFAULT_VOICE
+    return v if v in FEMALE_VOICES else DEFAULT_VOICE
 
 
 @_locked

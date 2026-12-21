@@ -1899,6 +1899,7 @@ class JarvisLive:
     async def _listen_audio(self):
         print("[JARVIS] 🎤 Mic started")
         loop = asyncio.get_event_loop()
+        _barge_streak = [0]
 
         def callback(indata, frames, time_info, status):
             # Locked (core/inputlock): this computer's microphone is not
@@ -1926,25 +1927,22 @@ class JarvisLive:
             with self._speaking_lock:
                 jarvis_speaking = self._is_speaking
 
-            # ── Barge-in ─────────────────────────────────────────────────────
-            # While JARVIS talks the mic is not streamed, but it is still worth
-            # listening to locally: if the user starts speaking, cut the answer
-            # short the way a person would stop when interrupted.
-            #
-            # The whole difficulty is echo — on speakers the mic hears JARVIS.
-            # So the test is not "is the mic loud" but "is the mic louder than
-            # the echo of what we are playing right now", sustained long enough
-            # that a cough or a keystroke cannot trigger it.
+            # ── Barge-in (EchoGuard-filtered real voice interruption) ────────
             if jarvis_speaking:
-                # Nothing is streamed while JARVIS talks.
-                #
-                # Interrupting by voice used to live here: `EchoGuard` can pick a
-                # user out from under our own echo, and `core/echo.py` still does
-                # that for the tail below. Re-enabling is small — classify each
-                # block here and call interrupt() after `required_blocks` of
-                # agreement — but it depends on the listener's room, so it stays
-                # out until it can be tried on real hardware.
+                try:
+                    if self._echo.is_user_speech(
+                        indata, SEND_SAMPLE_RATE, _pcm_level(indata)
+                    ):
+                        _barge_streak[0] += 1
+                        if _barge_streak[0] >= 3:
+                            _barge_streak[0] = 0
+                            loop.call_soon_threadsafe(self.interrupt)
+                    else:
+                        _barge_streak[0] = 0
+                except Exception:
+                    _barge_streak[0] = 0
                 return
+            _barge_streak[0] = 0
 
             # ── Echo tail ────────────────────────────────────────────────────
             # The speaking flag has dropped but the speakers have not finished.

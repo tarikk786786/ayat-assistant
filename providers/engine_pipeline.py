@@ -172,9 +172,13 @@ class PipelineEngine:
 
     # ── configuration ────────────────────────────────────────────────────────
     def _read_config(self, config) -> None:
+        from core.language_policy import OUTPUT_LANGUAGE_POLICY
         si = getattr(config, "system_instruction", None)
-        if si:
-            self._system = si if isinstance(si, str) else str(si)
+        base_si = (si if isinstance(si, str) else str(si)) if si else ""
+        if OUTPUT_LANGUAGE_POLICY not in base_si:
+            self._system = f"{base_si}\n\n{OUTPUT_LANGUAGE_POLICY}".strip()
+        else:
+            self._system = base_si
 
         decls: list = []
         for group in (getattr(config, "tools", None) or []):
