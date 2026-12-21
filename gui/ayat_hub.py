@@ -590,7 +590,7 @@ class AyatControlCenter(QWidget):
                         url = f"{proto}://127.0.0.1:{p_num}/auto-login?key={pin}" if pin else f"{proto}://127.0.0.1:{p_num}"
                         webbrowser.open(url)
                         return f"Opened {url}" + (f" (Auto-paired PIN: {pin})" if pin else "")
-                    return f"Port {p_num} is not listening yet. Wait 5s after startup or click CONTROLS -> REMOTE CONTROL."
+                    return f"Port {p_num} is not listening yet. Wait 5s after startup or click SETUP -> REMOTE CONTROL."
                 self._run_async(o12, _work, "Opening AYAT Web Call UI with auto-login...")
 
             l.addLayout(self._row(

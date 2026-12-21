@@ -158,10 +158,108 @@
       display:none; padding:10px 14px; background:rgba(255,107,157,0.18);
       border-bottom:1px solid #ff6b9d; align-items:center; gap:10px;
     }
+    #phone-call-screen {
+      display:none; position:fixed; inset:0; z-index:999;
+      background:radial-gradient(circle at 50% 28%, rgba(28,44,68,0.97), rgba(6,10,18,0.99));
+      backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
+      flex-direction:column; align-items:center; justify-content:space-between;
+      padding:28px 20px 36px; color:#f0f6fc; user-select:none;
+    }
+    #phone-call-screen.show { display:flex; }
+    .pcs-top { width:100%; max-width:420px; display:flex; align-items:center; justify-content:space-between; }
+    .pcs-min {
+      background:rgba(255,255,255,0.08); border:1px solid rgba(255,255,255,0.15);
+      color:#cbd5e1; border-radius:99px; padding:6px 14px; font-size:12px; font-weight:600; cursor:pointer;
+    }
+    .pcs-badge { font-size:11px; color:#2de2c6; font-weight:700; letter-spacing:1px; }
+    .pcs-center { display:flex; flex-direction:column; align-items:center; text-align:center; gap:10px; margin:auto 0; }
+    .pcs-avatar-wrap { position:relative; width:138px; height:138px; display:flex; align-items:center; justify-content:center; margin-bottom:8px; }
+    .pcs-ring {
+      position:absolute; inset:0; border-radius:50%;
+      border:2px solid rgba(45,226,198,0.45); box-shadow:0 0 28px rgba(45,226,198,0.28);
+      transition:transform 0.08s ease-out, border-color 0.25s;
+    }
+    .pcs-ring.ringing { border-color:#ff6b9d; animation:pcsPulse 1.3s ease-out infinite; }
+    @keyframes pcsPulse {
+      0% { transform:scale(0.96); opacity:0.95; }
+      100% { transform:scale(1.38); opacity:0; }
+    }
+    .pcs-avatar {
+      width:104px; height:104px; border-radius:50%; z-index:2;
+      background:radial-gradient(circle at 35% 30%, #2de2c6, #0f3a4a 65%, #091824);
+      border:3px solid #ff6b9d; display:flex; align-items:center; justify-content:center;
+      font-size:40px; font-weight:800; color:#fff; box-shadow:0 10px 34px rgba(0,0,0,0.5);
+    }
+    .pcs-name { font-size:28px; font-weight:800; letter-spacing:0.6px; }
+    .pcs-status { font-size:15px; color:#2de2c6; font-weight:600; min-height:20px; }
+    .pcs-caption {
+      max-width:340px; min-height:38px; font-size:13px; color:#cbd5e1;
+      background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.08);
+      border-radius:14px; padding:8px 14px; line-height:1.4; margin-top:6px;
+    }
+    .pcs-controls { width:100%; max-width:360px; display:flex; flex-direction:column; align-items:center; gap:20px; }
+    .pcs-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; width:100%; }
+    .pcs-act { display:flex; flex-direction:column; align-items:center; gap:6px; background:none; border:none; color:#e2e8f0; cursor:pointer; }
+    .pcs-ico {
+      width:56px; height:56px; border-radius:50%;
+      background:rgba(255,255,255,0.1); border:1px solid rgba(255,255,255,0.16);
+      display:flex; align-items:center; justify-content:center; font-size:21px; transition:all 0.2s;
+    }
+    .pcs-act.on .pcs-ico { background:#f8fafc; color:#0f172a; border-color:#fff; }
+    .pcs-lbl { font-size:11px; color:#94a3b8; font-weight:600; }
+    .pcs-row-end { display:flex; align-items:center; justify-content:center; gap:44px; width:100%; }
+    .pcs-hangup, .pcs-answer {
+      width:68px; height:68px; border-radius:50%; border:none; color:#fff;
+      font-size:26px; cursor:pointer; display:flex; align-items:center; justify-content:center;
+      box-shadow:0 8px 24px rgba(0,0,0,0.45);
+    }
+    .pcs-hangup { background:#ef4444; }
+    .pcs-answer { background:#10b981; color:#04120c; }
   </style>
 </head>
 <body>
   <div id="toast"></div>
+  <div id="phone-call-screen">
+    <div class="pcs-top">
+      <button class="pcs-min" onclick="minimizeCallScreen()">⌄ Chat</button>
+      <span class="pcs-badge" id="pcs-quality">🔒 END-TO-END CALL</span>
+      <button class="pcs-min" onclick="callEmergencyStop()" style="color:#fbbf24">🛑 Stop</button>
+    </div>
+    <div class="pcs-center">
+      <div class="pcs-avatar-wrap">
+        <div class="pcs-ring" id="pcs-ring"></div>
+        <div class="pcs-avatar">A</div>
+      </div>
+      <div class="pcs-name">AYAT</div>
+      <div class="pcs-status" id="pcs-status">Connecting…</div>
+      <div class="pcs-caption" id="pcs-caption">Made by TARIK · Ready to talk</div>
+    </div>
+    <div class="pcs-controls" id="pcs-active-controls">
+      <div class="pcs-grid">
+        <button class="pcs-act" id="pcs-mute" onclick="callToggleMute()">
+          <span class="pcs-ico">🎙️</span><span class="pcs-lbl" id="pcs-mute-lbl">Mute</span>
+        </button>
+        <button class="pcs-act on" id="pcs-spk" onclick="callToggleSpeaker()">
+          <span class="pcs-ico">🔊</span><span class="pcs-lbl" id="pcs-spk-lbl">Speaker</span>
+        </button>
+        <button class="pcs-act" id="pcs-hold" onclick="callToggleHold()">
+          <span class="pcs-ico">⏸</span><span class="pcs-lbl" id="pcs-hold-lbl">Hold</span>
+        </button>
+        <button class="pcs-act" onclick="minimizeCallScreen()">
+          <span class="pcs-ico">💬</span><span class="pcs-lbl">Chat</span>
+        </button>
+      </div>
+      <div class="pcs-row-end">
+        <button class="pcs-hangup" onclick="callHangup()" title="End Call">📵</button>
+      </div>
+    </div>
+    <div class="pcs-controls" id="pcs-incoming-controls" style="display:none">
+      <div class="pcs-row-end">
+        <button class="pcs-hangup" onclick="callReject()" title="Decline">📵</button>
+        <button class="pcs-answer" onclick="callAccept()" title="Answer">📞</button>
+      </div>
+    </div>
+  </div>
   <header>
     <div class="logo"><em>A</em>YAT</div>
     <div class="pill" id="pill"><span class="dot"></span><span id="st">Connecting</span></div>
@@ -299,7 +397,14 @@
     const _wsUrl   = `${_wsProto}://${location.host}/ws?token=${encodeURIComponent(_authToken)}`;
     const ws       = new WebSocket(_wsUrl);
 
-    ws.onopen    = () => { sys('Remote session active.'); toast('Connected to AYAT'); };
+    ws.onopen    = async () => {
+      sys('Remote session active.');
+      toast('Connected to AYAT');
+      try {
+        const r = await _authFetch('/api/call/state');
+        if (r.ok) _renderCallUI(await r.json());
+      } catch (_) {}
+    };
     ws.onclose   = () => sys('Connection lost — refresh to reconnect.');
     ws.onerror   = () => sys('Connection error.');
     ws.onmessage = (e) => {
@@ -309,6 +414,7 @@
       if (m.type === 'wake')          sys('Wake word detected — connecting…');
       if (m.type === 'sys')           sys(m.text);
       if (m.type === 'file_received') _onFileReceived(m);
+      if (m.type === 'call_state')    _renderCallUI(m.data);
     };
 
     function setStatus(s) {
@@ -324,9 +430,13 @@
       if (speaker === 'jarvis') {
         d.className = 'msg msg-j';
         d.innerHTML = `<div class="lbl">Ayat</div>${esc(text)}`;
+        const cap = document.getElementById('pcs-caption');
+        if (cap) cap.textContent = `AYAT: ${text.slice(0, 140)}`;
       } else {
         d.className = 'msg msg-u';
         d.innerHTML = `<div class="lbl">You</div>${esc(text)}`;
+        const cap = document.getElementById('pcs-caption');
+        if (cap) cap.textContent = `You: ${text.slice(0, 140)}`;
       }
       feed.appendChild(d);
       feed.scrollTop = feed.scrollHeight;
@@ -645,9 +755,10 @@
     }
 
     // ── Two-Way Full-Duplex Calling (AudioWorklet + /ws/call-audio) ─────────
-    let _callWs = null, _callCtx = null, _callMic = null, _callNode = null;
-    let _callToken = '', _callState = 'IDLE', _callSpeaker = true;
-    let _playCursor = 0, _activeSources = [];
+    let _callWs = null, _callCtx = null, _callMic = null, _callNode = null, _callGain = null;
+    let _callToken = '', _callState = 'IDLE', _callSpeaker = true, _callMinimized = false;
+    let _playCursor = 0, _activeSources = [], _ringTimer = null, _toneCtx = null;
+    let _localDurSec = 0, _durTimer = null, _lastCallId = '';
 
     function _fmtDur(sec) {
       const m = String(Math.floor(sec / 60)).padStart(2, '0');
@@ -655,21 +766,139 @@
       return `${m}:${s}`;
     }
 
+    function _playTone(freq1, freq2, ms) {
+      try {
+        const c = _toneCtx || (_toneCtx = new (window.AudioContext || window.webkitAudioContext)());
+        if (c.state === 'suspended') c.resume();
+        const g = c.createGain();
+        g.gain.setValueAtTime(0.06, c.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + ms / 1000);
+        g.connect(c.destination);
+        [freq1, freq2].filter(Boolean).forEach(f => {
+          const o = c.createOscillator();
+          o.type = 'sine'; o.frequency.value = f;
+          o.connect(g); o.start(); o.stop(c.currentTime + ms / 1000);
+        });
+      } catch (_) {}
+    }
+
+    function _startRingtone(kind) {
+      if (_ringTimer) return;
+      const playBurst = () => {
+        if (kind === 'incoming') {
+          _playTone(523.25, 659.25, 220);
+          setTimeout(() => _playTone(659.25, 783.99, 280), 260);
+          if (navigator.vibrate) navigator.vibrate([350, 180, 350]);
+        } else {
+          _playTone(425, 450, 450);
+        }
+      };
+      playBurst();
+      _ringTimer = setInterval(playBurst, kind === 'incoming' ? 2400 : 2800);
+    }
+
+    function _stopRingtone() {
+      if (_ringTimer) { clearInterval(_ringTimer); _ringTimer = null; }
+      if (navigator.vibrate) try { navigator.vibrate(0); } catch (_) {}
+    }
+
+    function _startDurTimer(seedSec) {
+      _localDurSec = Math.max(_localDurSec, seedSec || 0);
+      if (_durTimer) return;
+      _durTimer = setInterval(() => {
+        if (['ACTIVE', 'MUTED'].includes(_callState)) {
+          _localDurSec += 1;
+          const lbl = _fmtDur(_localDurSec);
+          document.getElementById('call-timer').textContent = `${lbl} · Live Call`;
+          const st = document.getElementById('pcs-status');
+          if (st) st.textContent = _callState === 'MUTED' ? `${lbl} · Muted` : `${lbl} · Connected`;
+        }
+      }, 1000);
+    }
+
+    function _stopDurTimer() {
+      if (_durTimer) { clearInterval(_durTimer); _durTimer = null; }
+      _localDurSec = 0;
+    }
+
+    function minimizeCallScreen() {
+      _callMinimized = true;
+      document.getElementById('phone-call-screen').classList.remove('show');
+    }
+
+    function openCallScreen() {
+      _callMinimized = false;
+      document.getElementById('phone-call-screen').classList.add('show');
+    }
+
     function _renderCallUI(snap) {
       if (!snap || !snap.state) return;
+      const prev = _callState;
       _callState = snap.state;
+      if (snap.call_id && snap.call_id !== _lastCallId) {
+        _lastCallId = snap.call_id;
+        _callMinimized = false;
+        _localDurSec = snap.duration_sec || 0;
+      }
+
       document.getElementById('call-state').textContent = snap.state;
-      const sub = snap.reason ? `${_fmtDur(snap.duration_sec || 0)} · ${snap.reason}` : `${_fmtDur(snap.duration_sec || 0)} · Ready`;
+      const durStr = _fmtDur(Math.max(_localDurSec, snap.duration_sec || 0));
+      const sub = snap.reason ? `${durStr} · ${snap.reason}` : `${durStr} · Ready`;
       document.getElementById('call-timer').textContent = sub;
 
       const active = ['ACTIVE','MUTED','ON_HOLD','CONNECTING','RECONNECTING','DIALING'].includes(snap.state);
       const ringing = snap.state === 'RINGING' && snap.direction === 'outgoing';
       document.getElementById('incoming-banner').style.display = ringing ? 'flex' : 'none';
+
       if (ringing) {
         document.getElementById('inc-reason').textContent = snap.reason || 'AYAT is calling you';
-        if (window.Notification && Notification.permission === 'granted') {
+        _startRingtone('incoming');
+        if (window.Notification && Notification.permission === 'granted' && prev !== 'RINGING') {
           try { new Notification('AYAT is calling', { body: snap.reason || 'Tap to answer' }); } catch (_) {}
         }
+      } else if (['DIALING', 'CONNECTING'].includes(snap.state)) {
+        _startRingtone('dialing');
+      } else {
+        _stopRingtone();
+      }
+
+      if (['ACTIVE', 'MUTED'].includes(snap.state)) {
+        _startDurTimer(snap.duration_sec || 0);
+        if (['DIALING', 'CONNECTING', 'RINGING'].includes(prev)) _playTone(660, 880, 140);
+      } else if (['IDLE', 'ENDED', 'MISSED', 'FAILED'].includes(snap.state)) {
+        _stopDurTimer();
+        if (['ACTIVE', 'MUTED', 'ON_HOLD', 'DIALING', 'CONNECTING'].includes(prev)) _playTone(360, 240, 220);
+      }
+
+      // Full-screen phone call overlay
+      const pcs = document.getElementById('phone-call-screen');
+      const pcsRing = document.getElementById('pcs-ring');
+      const pcsStatus = document.getElementById('pcs-status');
+      const pcsAct = document.getElementById('pcs-active-controls');
+      const pcsInc = document.getElementById('pcs-incoming-controls');
+      if (ringing || (active && !_callMinimized)) {
+        pcs.classList.add('show');
+      } else if (!active && !ringing) {
+        pcs.classList.remove('show');
+      }
+      if (ringing) {
+        pcsRing.classList.add('ringing');
+        pcsStatus.textContent = snap.reason || 'Incoming Voice Call…';
+        pcsAct.style.display = 'none';
+        pcsInc.style.display = 'flex';
+      } else {
+        pcsRing.classList.remove('ringing');
+        pcsAct.style.display = 'flex';
+        pcsInc.style.display = 'none';
+        const stateText = {
+          DIALING: 'Dialing AYAT…',
+          CONNECTING: 'Connecting…',
+          RECONNECTING: 'Reconnecting…',
+          ON_HOLD: 'Call On Hold',
+          MUTED: `${durStr} · Muted`,
+          ACTIVE: `${durStr} · Connected`
+        }[snap.state] || snap.state;
+        pcsStatus.textContent = stateText;
       }
 
       document.getElementById('btn-call').style.display  = active || ringing ? 'none' : 'inline-block';
@@ -680,6 +909,11 @@
       document.getElementById('btn-end').style.display   = active ? 'inline-block' : 'none';
       document.getElementById('btn-mute').textContent    = snap.muted ? '🔊 Unmute' : '🔇 Mute';
       document.getElementById('btn-hold').textContent    = snap.on_hold ? '▶ Resume' : '⏸ Hold';
+
+      document.getElementById('pcs-mute').classList.toggle('on', !!snap.muted);
+      document.getElementById('pcs-mute-lbl').textContent = snap.muted ? 'Unmute' : 'Mute';
+      document.getElementById('pcs-hold').classList.toggle('on', !!snap.on_hold);
+      document.getElementById('pcs-hold-lbl').textContent = snap.on_hold ? 'Resume' : 'Hold';
 
       if (['IDLE','ENDED','MISSED','FAILED'].includes(snap.state) && _callWs) {
         _teardownCallAudio();
@@ -692,23 +926,39 @@
       if (_callCtx) _playCursor = _callCtx.currentTime;
     }
 
+    function _pulseAvatar(rms) {
+      const el = document.getElementById('pcs-ring');
+      if (!el || el.classList.contains('ringing')) return;
+      const scale = (1 + Math.min(0.45, rms * 2.2)).toFixed(3);
+      el.style.transform = `scale(${scale})`;
+    }
+
     function _playOutboundPcm24k(buf) {
-      if (!_callCtx || !_callSpeaker || _callState === 'ON_HOLD') return;
+      if (!_callCtx || _callState === 'ON_HOLD') return;
       const i16 = new Int16Array(buf);
       if (!i16.length) return;
       const f32 = new Float32Array(i16.length);
-      for (let i = 0; i < i16.length; i++) f32[i] = i16[i] / 32768.0;
+      let sq = 0;
+      for (let i = 0; i < i16.length; i++) {
+        const v = i16[i] / 32768.0;
+        f32[i] = v;
+        sq += v * v;
+      }
+      _pulseAvatar(Math.sqrt(sq / i16.length));
       const ab = _callCtx.createBuffer(1, f32.length, 24000);
       ab.getChannelData(0).set(f32);
       const src = _callCtx.createBufferSource();
       src.buffer = ab;
-      src.connect(_callCtx.destination);
+      src.connect(_callGain || _callCtx.destination);
       const now = _callCtx.currentTime;
       if (_playCursor < now) _playCursor = now + 0.02;
       src.start(_playCursor);
       _playCursor += ab.duration;
       _activeSources.push(src);
-      src.onended = () => { _activeSources = _activeSources.filter(x => x !== src); };
+      src.onended = () => {
+        _activeSources = _activeSources.filter(x => x !== src);
+        if (!_activeSources.length) _pulseAvatar(0);
+      };
     }
 
     async function _startCallAudio() {
@@ -722,6 +972,15 @@
       });
       const ctx = new (window.AudioContext || window.webkitAudioContext)();
       await ctx.resume();
+      const outGain = ctx.createGain();
+      outGain.gain.value = _callSpeaker ? 1.0 : 0.35;
+      outGain.connect(ctx.destination);
+      _callGain = outGain;
+
+      const micSink = ctx.createGain();
+      micSink.gain.value = 0.0;
+      micSink.connect(ctx.destination);
+
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
       const url = `${proto}//${location.host}/ws/call-audio?token=${encodeURIComponent(_authToken)}&call_token=${encodeURIComponent(_callToken)}`;
       const ws = new WebSocket(url);
@@ -732,7 +991,6 @@
         const rate = ctx.sampleRate;
         if (ctx.audioWorklet) {
           // Continuous fractional resampler + exact 20ms (320-sample @ 16kHz) batcher
-          // Prevents 375 pkt/s overflow and eliminates cumulative timing drift.
           const code = `class AyatCallProc extends AudioWorkletProcessor {
             constructor(opts) {
               super();
@@ -784,7 +1042,7 @@
             }
           };
           src.connect(node);
-          node.connect(ctx.destination);
+          node.connect(micSink);
           _callNode = node;
         } else {
           const sp = ctx.createScriptProcessor(2048, 1, 1);
@@ -793,7 +1051,7 @@
               ws.send(_f32toPcm16(e.inputBuffer.getChannelData(0), rate));
             }
           };
-          src.connect(sp); sp.connect(ctx.destination);
+          src.connect(sp); sp.connect(micSink);
           _callNode = sp;
         }
         toast('📞 Call Connected');
@@ -802,7 +1060,11 @@
       ws.onmessage = (ev) => {
         if (ev.data instanceof ArrayBuffer) _playOutboundPcm24k(ev.data);
       };
-      ws.onclose = () => _teardownCallAudio();
+      ws.onclose = () => {
+        const shouldRetry = ['ACTIVE', 'MUTED', 'RECONNECTING'].includes(_callState);
+        _teardownCallAudio();
+        if (shouldRetry) setTimeout(() => _startCallAudio().catch(() => {}), 1200);
+      };
       ws.onerror = () => _teardownCallAudio();
 
       _callWs = ws; _callCtx = ctx; _callMic = stream;
@@ -811,6 +1073,7 @@
     function _teardownCallAudio() {
       _cancelPlayback();
       if (_callNode) { try { _callNode.disconnect(); } catch (_) {} _callNode = null; }
+      if (_callGain) { try { _callGain.disconnect(); } catch (_) {} _callGain = null; }
       if (_callCtx)  { try { _callCtx.close(); } catch (_) {} _callCtx = null; }
       if (_callMic)  { _callMic.getTracks().forEach(t => t.stop()); _callMic = null; }
       if (_callWs)   { const w = _callWs; _callWs = null; if (w.readyState < 2) w.close(); }
@@ -824,18 +1087,22 @@
       const d = await r.json();
       if (!d.ok) { toast(d.error || 'Call busy'); return; }
       _callToken = d.call_token || '';
+      _callMinimized = false;
       _renderCallUI(d.snapshot);
       await _startCallAudio();
     }
 
     async function callAccept() {
+      _stopRingtone();
       const r = await _authFetch('/api/call/accept', { method: 'POST' });
       const d = await r.json();
+      _callMinimized = false;
       _renderCallUI(d.snapshot);
       await _startCallAudio();
     }
 
     async function callReject() {
+      _stopRingtone();
       const r = await _authFetch('/api/call/reject', { method: 'POST' });
       _renderCallUI((await r.json()).snapshot);
     }
@@ -855,17 +1122,24 @@
 
     function callToggleSpeaker() {
       _callSpeaker = !_callSpeaker;
-      if (!_callSpeaker) _cancelPlayback();
+      if (_callGain && _callCtx) {
+        _callGain.gain.setValueAtTime(_callSpeaker ? 1.0 : 0.35, _callCtx.currentTime);
+      }
       document.getElementById('btn-spk').textContent = _callSpeaker ? '🔊 Speaker' : '🔈 Earpiece';
+      document.getElementById('pcs-spk').classList.toggle('on', _callSpeaker);
+      document.getElementById('pcs-spk-lbl').textContent = _callSpeaker ? 'Speaker' : 'Earpiece';
+      toast(_callSpeaker ? '🔊 Speaker mode' : '🔈 Earpiece mode');
     }
 
     async function callHangup() {
+      _stopRingtone();
       _teardownCallAudio();
       const r = await _authFetch('/api/call/hangup', { method: 'POST' });
       _renderCallUI((await r.json()).snapshot);
     }
 
     async function callEmergencyStop() {
+      _stopRingtone();
       _teardownCallAudio();
       const r = await _authFetch('/api/call/emergency-stop', { method: 'POST' });
       _renderCallUI((await r.json()).snapshot);
@@ -877,6 +1151,12 @@
       const p = await Notification.requestPermission();
       toast(p === 'granted' ? '🔔 Call alerts enabled' : 'Notifications denied');
     }
+
+    document.getElementById('call-bar').addEventListener('click', (e) => {
+      if (e.target.tagName !== 'BUTTON' && ['ACTIVE','MUTED','ON_HOLD','DIALING','CONNECTING','RECONNECTING','RINGING'].includes(_callState)) {
+        openCallScreen();
+      }
+    });
 
     setInterval(async () => {
       try {
