@@ -1299,7 +1299,23 @@ class JarvisLive:
                     res = chat_with_fallback(full_prompt, task_type="reasoning")
                     if res.get("ok"):
                         prov = res.get("provider", "multibrain")
-                        self.ui.write_log(f"AYAT ({prov}): {res.get('text', '')}")
+                        reply_txt = str(res.get("text") or "").strip()
+                        self.ui.write_log(f"AYAT ({prov}): {reply_txt}")
+                        if reply_txt:
+                            try:
+                                from core.tts import EdgeTTSEngine, normalize_hinglish_urdu
+                                EdgeTTSEngine().speak(normalize_hinglish_urdu(reply_txt))
+                            except Exception:
+                                try:
+                                    import win32com.client
+                                    sp = win32com.client.Dispatch("SAPI.SpVoice")
+                                    for v in sp.GetVoices():
+                                        if "zira" in v.GetDescription().lower() or "female" in v.GetDescription().lower() or "kalpana" in v.GetDescription().lower() or "heera" in v.GetDescription().lower():
+                                            sp.Voice = v
+                                            break
+                                    sp.Speak(reply_txt)
+                                except Exception:
+                                    pass
                     else:
                         self.ui.write_log(f"SYS: Offline/session unavailable ({res.get('error', 'no provider')}).")
                 except Exception as exc:

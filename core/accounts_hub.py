@@ -26,15 +26,49 @@ def get_account_statuses() -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for p in PROVIDERS:
         val = str(cfg.get(p["key"]) or "").strip()
-        connected = len(val) > 8
+        configured = len(val) > 8
         out.append({
             "id": p["id"],
             "label": p["label"],
             "key_name": p["key"],
-            "status": "connected" if connected else "not_configured",
+            "status": "configured_unverified" if configured else "not_configured",
             "note": p["note"],
         })
     return out
+
+
+def verify_account_connection(provider_id: str, timeout: float = 5.0) -> dict[str, Any]:
+    """Perform a live lightweight authentication check for the given provider."""
+    import urllib.error
+    import urllib.request
+
+    cfg = load_api_keys()
+    entry = next((p for p in PROVIDERS if p["id"] == provider_id), None)
+    if not entry:
+        return {"ok": False, "status": "unknown_provider"}
+    tok = str(cfg.get(entry["key"]) or "").strip()
+    if len(tok) <= 8:
+        return {"ok": False, "id": provider_id, "status": "not_configured"}
+
+    probes = {
+        "github": ("https://api.github.com/user", {"Authorization": f"Bearer {tok}", "User-Agent": "AYAT/1.0"}),
+        "gemini": (f"https://generativelanguage.googleapis.com/v1beta/models?key={tok}", {}),
+        "telegram": (f"https://api.telegram.org/bot{tok}/getMe", {}),
+    }
+    if provider_id not in probes:
+        return {"ok": False, "id": provider_id, "status": "configured_unverified", "note": "Live probe requires OAuth endpoint"}
+
+    url, headers = probes[provider_id]
+    req = urllib.request.Request(url, headers=headers)
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            return {"ok": 200 <= resp.status < 300, "id": provider_id, "status": "authenticated", "http_status": resp.status}
+    except urllib.error.HTTPError as exc:
+        st = "auth_required" if exc.code in (401, 403) else f"http_{exc.code}"
+        return {"ok": False, "id": provider_id, "status": st, "http_status": exc.code}
+    except Exception as exc:
+        return {"ok": False, "id": provider_id, "status": "unreachable", "error": str(exc)}
 
 
 def set_account_token(key_name: str, token_value: str) -> dict[str, Any]:

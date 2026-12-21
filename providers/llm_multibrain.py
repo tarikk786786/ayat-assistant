@@ -33,16 +33,23 @@ class MultiBrainLLM:
             return "vision"
         return "general"
 
-    def _extract_prompt(self, messages: list[dict]) -> tuple[str, str]:
+    def _extract_prompt(self, messages: list[dict]) -> tuple[str, str, list[dict]]:
         sys_parts: list[str] = []
         conv_parts: list[str] = []
+        images: list[dict] = []
         for m in messages or []:
             role = m.get("role", "user")
             content = m.get("content", "")
             if isinstance(content, list):
-                content = " ".join(
-                    p.get("text", "") for p in content if isinstance(p, dict) and p.get("type") == "text"
-                )
+                txt_bits = []
+                for p in content:
+                    if not isinstance(p, dict):
+                        continue
+                    if p.get("type") == "text":
+                        txt_bits.append(p.get("text", ""))
+                    elif p.get("type") in ("image", "image_url"):
+                        images.append(p)
+                content = " ".join(txt_bits)
             text = str(content or "").strip()
             if not text:
                 continue
@@ -52,7 +59,7 @@ class MultiBrainLLM:
                 conv_parts.append(f"{role}: {text}")
         prompt = "\n".join(conv_parts[-8:]) if conv_parts else "Hello"
         system_prompt = "\n".join(sys_parts)
-        return prompt, system_prompt
+        return prompt, system_prompt, images
 
     def complete(
         self,
@@ -62,24 +69,37 @@ class MultiBrainLLM:
         timeout: float | None = None,
         temperature: float | None = None,
     ) -> tuple[str, list[FunctionCall]]:
+        import json as _json
         from core.multi_brain import chat_with_fallback
 
-        prompt, system_prompt = self._extract_prompt(messages)
-        task_kind = self._classify_task(prompt)
-        full_prompt = f"{system_prompt}\n\n{prompt}".strip() if system_prompt else prompt
-        if self.prefer_local:
-            from core.multi_brain import _call_openai_compat, PROVIDERS
-            try:
-                cfg = PROVIDERS["ollama"]
-                local_res = _call_openai_compat(cfg["base_url"], "", cfg["models"][0], full_prompt, timeout=timeout or 20.0)
-                if local_res.get("ok"):
-                    return str(local_res.get("text") or ""), []
-            except Exception:
-                pass
-        res = chat_with_fallback(full_prompt, task_type=task_kind, timeout=timeout or 20.0)
+        prompt, system_prompt, images = self._extract_prompt(messages)
+        task_kind = "vision" if images else self._classify_task(prompt)
+        tool_note = ""
+        if tools:
+            names = [t.get("name", "") for t in tools if isinstance(t, dict) and t.get("name")]
+            if names:
+                tool_note = (
+                    "\n\nAvailable tools (if you need to invoke one, respond ONLY with JSON "
+                    '{"tool_call": {"name": "<name>", "args": {...}}}): '
+                    + ", ".join(names[:25])
+                )
+        full_prompt = f"{system_prompt}{tool_note}\n\n{prompt}".strip() if (system_prompt or tool_note) else prompt
+        preferred = "ollama" if self.prefer_local else None
+        res = chat_with_fallback(
+            full_prompt, task_type=task_kind, preferred=preferred, timeout=timeout or 20.0
+        )
         if not res.get("ok"):
             raise RuntimeError(res.get("error") or "All MultiBrain providers failed")
-        return str(res.get("text") or ""), []
+        raw_text = str(res.get("text") or "").strip()
+        if tools and raw_text.startswith("{") and '"tool_call"' in raw_text:
+            try:
+                parsed = _json.loads(raw_text)
+                tc = parsed.get("tool_call") or {}
+                if isinstance(tc, dict) and tc.get("name"):
+                    return "", [FunctionCall(id=f"mb_{tc['name']}", name=str(tc["name"]), args=dict(tc.get("args") or {}))]
+            except Exception:
+                pass
+        return raw_text, []
 
     async def chat(
         self,

@@ -113,10 +113,104 @@ def health_check_server(name: str) -> dict[str, Any]:
                 cmd = s.get("endpoint", "").split()[0]
                 found = shutil.which(cmd) is not None
                 return {
-                    "ok": found and sdk_available(),
-                    "status": "ready" if (found and sdk_available()) else "missing_binary_or_sdk",
+                    "ok": found,
+                    "status": "ready" if found else "missing_binary",
                     "binary_found": found,
                     "sdk_installed": sdk_available(),
                 }
+            return {"ok": True, "status": "configured", "transport": s.get("transport")}
+    return {"ok": False, "status": "not_found"}
+
+
+def _stdio_rpc_session(endpoint: str, calls: list[dict[str, Any]], timeout: float = 10.0) -> dict[str, Any]:
+    """Run an initialized JSON-RPC 2.0 MCP STDIO session (initialize -> initialized -> requests)."""
+    import shlex
+    import subprocess
+
+    argv = shlex.split(endpoint, posix=False)
+    if not argv or shutil.which(argv[0]) is None:
+        return {"ok": False, "error": f"Executable not found: {argv[0] if argv else ''}"}
+
+    proc = subprocess.Popen(
+        argv,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    try:
+        assert proc.stdin and proc.stdout
+        msgs = [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                "protocolVersion": "2024-11-05",
+                "capabilities": {},
+                "clientInfo": {"name": "AYAT", "version": "1.0"},
+            }},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        ] + calls
+        payload = "\n".join(json.dumps(m) for m in msgs) + "\n"
+        out, err = proc.communicate(input=payload, timeout=timeout)
+        responses = []
+        for line in out.splitlines():
+            line = line.strip()
+            if not line.startswith("{"):
+                continue
+            try:
+                responses.append(json.loads(line))
+            except Exception:
+                pass
+        return {"ok": bool(responses), "responses": responses, "stderr": err.strip()[:300]}
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        return {"ok": False, "error": f"MCP STDIO timed out after {timeout}s"}
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+
+
+def list_server_tools(name: str, timeout: float = 10.0) -> dict[str, Any]:
+    """Initialize an approved STDIO MCP server and discover its real tools."""
+    srv = next((s for s in list_servers() if s.get("name") == name), None)
+    if not srv:
+        return {"ok": False, "error": f"Server '{name}' not found"}
+    if not srv.get("enabled") or not srv.get("approved"):
+        return {"ok": False, "error": f"Server '{name}' is disabled or unapproved"}
+    if srv.get("transport") != "stdio":
+        return {"ok": False, "error": f"Live tool discovery currently supports stdio (got {srv.get('transport')})"}
+
+    res = _stdio_rpc_session(srv["endpoint"], [{"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}], timeout=timeout)
+    if not res.get("ok"):
+        return res
+    for r in res.get("responses", []):
+        if r.get("id") == 2 and "result" in r:
+            tools = r["result"].get("tools") or []
+            return {"ok": True, "server": name, "tools": tools}
+    return {"ok": False, "error": "No tools/list response from MCP server", "raw": res}
+
+
+def call_server_tool(name: str, tool_name: str, arguments: dict[str, Any] | None = None, timeout: float = 15.0) -> dict[str, Any]:
+    """Invoke a real tool on an approved STDIO MCP server and wrap untrusted output."""
+    from core.security_hub import wrap_untrusted
+
+    srv = next((s for s in list_servers() if s.get("name") == name), None)
+    if not srv or not srv.get("enabled") or not srv.get("approved"):
+        return {"ok": False, "error": f"MCP server '{name}' unavailable or unapproved"}
+    if srv.get("transport") != "stdio":
+        return {"ok": False, "error": "Only stdio MCP execution is supported in this client"}
+
+    req = {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": tool_name, "arguments": arguments or {}}}
+    res = _stdio_rpc_session(srv["endpoint"], [req], timeout=timeout)
+    if not res.get("ok"):
+        return res
+    for r in res.get("responses", []):
+        if r.get("id") == 3:
+            if "error" in r:
+                return {"ok": False, "error": r["error"]}
+            result = r.get("result") or {}
+            audit_event("mcp_tool_call", {"server": name, "tool": tool_name})
+            return {"ok": True, "server": name, "tool": tool_name, "wrapped": wrap_untrusted(f"mcp:{name}:{tool_name}", json.dumps(result)), "result": result}
+    return {"ok": False, "error": "No tools/call response from MCP server"}
             return {"ok": sdk_available(), "status": "configured" if sdk_available() else "mcp_sdk_missing"}
     return {"ok": False, "status": "not_found"}
