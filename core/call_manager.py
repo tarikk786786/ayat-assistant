@@ -430,6 +430,14 @@ def notify_by_call(event_type: str = "verified_alerts", reason: str = "AYAT noti
     except Exception as exc:
         res["asterisk_ari"] = {"ok": False, "error": str(exc)}
 
+    # Attach LiveKit WebRTC room info if configured (primary zero-SIM internet calling)
+    try:
+        from core.livekit_calling import get_livekit_status
+        lk_st = get_livekit_status()
+        res["livekit"] = {"configured": lk_st.get("configured", False), "state": lk_st.get("state")}
+    except Exception as exc:
+        res["livekit"] = {"configured": False, "error": str(exc)}
+
     # Automatic ntfy push fallback when Asterisk is offline/failed or emergency
     if (ari_attempted and not ari_ok) or is_emergency or not res.get("ok"):
         try:

@@ -38,6 +38,14 @@ def get_telecom_adapters() -> list[dict[str, Any]]:
     cfg = load_api_keys()
     return [
         {
+            "id": "livekit_webrtc",
+            "label": "LiveKit WebRTC Personal Calling (Primary Internet Calling)",
+            "enabled": bool(cfg.get("livekit_url") and cfg.get("livekit_api_key") and cfg.get("livekit_api_secret")),
+            "cost": "Free (self-hosted LiveKit or free-tier Cloud, zero SIM)",
+            "eligible": bool(cfg.get("livekit_url") and cfg.get("livekit_api_key") and cfg.get("livekit_api_secret")),
+            "requirements": "livekit_url, livekit_api_key, livekit_api_secret + paired mobile companion",
+        },
+        {
             "id": "in_app_ws",
             "label": "AYAT Secure In-App Calling (20ms AudioWorklet + TLS WS)",
             "enabled": True,

@@ -1328,6 +1328,44 @@ class DashboardServer:
             from core.ntfy_notifier import send_ntfy
             return JSONResponse(send_ntfy("AYAT Test Alert", "Assalamu Alaikum Tarik! ntfy fallback is active.", priority="high"))
 
+        @app.get("/api/call/livekit/status")
+        async def call_livekit_status_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            from core.livekit_calling import get_livekit_status
+            return JSONResponse(get_livekit_status())
+
+        @app.post("/api/call/livekit/pair")
+        async def call_livekit_pair_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            body = await req.json()
+            from core.livekit_calling import pair_mobile_device
+            return JSONResponse(pair_mobile_device(str(body.get("device_name") or "Mobile"), str(body.get("platform") or "android")))
+
+        @app.post("/api/call/livekit/token")
+        async def call_livekit_token_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            body = await req.json()
+            from core.livekit_calling import issue_livekit_token
+            res = issue_livekit_token(str(body.get("device_id") or ""), str(body.get("room_name") or ""))
+            return JSONResponse(res, status_code=200 if res.get("ok") else 403)
+
+        @app.post("/api/call/livekit/command")
+        async def call_livekit_command_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            body = await req.json()
+            from core.livekit_calling import verify_remote_command
+            res = verify_remote_command(
+                str(body.get("device_id") or ""),
+                str(body.get("nonce") or ""),
+                str(body.get("command") or ""),
+                approved=bool(body.get("approved", False)),
+            )
+            return JSONResponse(res, status_code=200 if res.get("ok") else 403)
+
         # ── File sharing ──────────────────────────────────────────────────────
 
         def _safe_filename(raw: str) -> str:
