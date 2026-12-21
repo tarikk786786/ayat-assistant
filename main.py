@@ -1982,28 +1982,35 @@ class JarvisLive:
             _mic_dev  = audio_devices.resolve(_mic_name, "input")
             if _mic_dev is not None:
                 print(f"[JARVIS] 🎤 Input device: {_mic_name}")
-            try:
-                _mic_stream = _open_mic(_mic_dev)
-            except Exception as _e:
-                # A device the picker listed but the driver will not open right
-                # now — exclusive mode, a webcam already in use, a virtual mic
-                # whose source went away. Chosen hardware failing must never
-                # mean the assistant cannot hear at all.
-                if _mic_dev is None:
-                    raise
-                print(f"[JARVIS] ⚠️  Mic '{_mic_name}' failed: {_e} — using default")
-                self.ui.write_log(
-                    f"SYS: Microphone '{_mic_name}' unavailable — using system default."
-                )
-                _mic_stream = _open_mic(None)
+            _mic_stream = None
+            while _mic_stream is None:
+                try:
+                    _mic_stream = _open_mic(_mic_dev)
+                except Exception as _e:
+                    if _mic_dev is not None:
+                        print(f"[AYAT] ⚠️  Mic '{_mic_name}' failed: {_e} — using default")
+                        self.ui.write_log(
+                            f"SYS: Microphone '{_mic_name}' unavailable — using system default."
+                        )
+                        try:
+                            _mic_stream = _open_mic(None)
+                            break
+                        except Exception:
+                            _mic_stream = None
+                    print(f"[AYAT] ⚠️  Mic unavailable ({_e}) — typing/phone still active; retrying in 5s")
+                    self.ui.write_log("SYS: Mic temporarily unavailable — typed commands still work; retrying...")
+                    await asyncio.sleep(5.0)
+                    _mic_dev = audio_devices.resolve(get_input_device(), "input")
 
             with _mic_stream:
-                print("[JARVIS] 🎤 Mic stream open")
+                print("[AYAT] 🎤 Mic stream open")
                 while True:
                     await asyncio.sleep(0.1)
-        except Exception as e:
-            print(f"[JARVIS] ❌ Mic: {e}")
+        except asyncio.CancelledError:
             raise
+        except Exception as e:
+            print(f"[AYAT] ⚠️ Mic recover: {e}")
+            await asyncio.sleep(1.0)
 
     async def _flush_pending_vision(self) -> bool:
         """Send a captured frame immediately after its tool response.
@@ -2201,33 +2208,47 @@ class JarvisLive:
             st.start()
             return st
 
-        try:
-            stream = _open_spk(_spk_dev)
-        except Exception as _e:
-            # A chosen output that the host API accepts by name but refuses to
-            # open (exclusive mode, wrong sample rate, device asleep) must not
-            # cost the user their voice. Fall back to the default and say so.
-            if _spk_dev is None:
-                raise
-            print(f"[JARVIS] ⚠️  Output device '{_spk_name}' failed: {_e} — using default")
-            self.ui.write_log(f"SYS: Speaker '{_spk_name}' unavailable — using system default.")
-            stream = _open_spk(None)
+        def _try_open_speaker():
+            nonlocal _spk_name, _spk_dev
+            for cand in (_spk_dev, None):
+                try:
+                    return _open_spk(cand)
+                except Exception as _ex:
+                    if cand is not None:
+                        print(f"[AYAT] ⚠️  Output device '{_spk_name}' failed: {_ex} — trying default")
+            return None
+
+        stream = _try_open_speaker()
+        if stream is None:
+            # PortAudio may still be switching host APIs (e.g. DirectSound -> MME); retry briefly once
+            await asyncio.sleep(0.35)
+            _spk_dev = audio_devices.resolve(_spk_name, "output")
+            stream = _try_open_speaker()
+        if stream is None:
+            print("[AYAT] ⚠️ Speaker stream unavailable right now — continuing with text/phone & retrying in background")
+            self.ui.write_log("SYS: Speaker device busy/unavailable — text & phone audio stay active.")
+
+        last_spk_retry = time.monotonic()
 
         # Ask the device how far behind the speakers actually are, rather than
         # assuming. This is what the echo tail is sized from, so a machine with a
         # large audio buffer gets a correspondingly longer guard — and one with a
         # tiny buffer is not penalised with a delay it does not need.
-        try:
-            lat = float(getattr(stream, "latency", 0.0) or 0.0)
-            if 0.0 < lat < 1.0:
-                self._out_latency = lat
-            print(f"[JARVIS] 🔊 Output latency {self._out_latency*1000:.0f} ms "
-                  f"→ echo tail {(self._out_latency + _TAIL_MARGIN)*1000:.0f} ms")
-        except Exception:
-            pass
+        if stream is not None:
+            try:
+                lat = float(getattr(stream, "latency", 0.0) or 0.0)
+                if 0.0 < lat < 1.0:
+                    self._out_latency = lat
+                print(f"[AYAT] 🔊 Output latency {self._out_latency*1000:.0f} ms "
+                      f"→ echo tail {(self._out_latency + _TAIL_MARGIN)*1000:.0f} ms")
+            except Exception:
+                pass
 
         try:
             while True:
+                if stream is None and (time.monotonic() - last_spk_retry) >= 2.0:
+                    last_spk_retry = time.monotonic()
+                    stream = _try_open_speaker()
                 try:
                     chunk = await asyncio.wait_for(
                         self.audio_in_queue.get(),
@@ -2308,16 +2329,35 @@ class JarvisLive:
                 try:
                     if getattr(self, "_dashboard", None) is not None:
                         self._dashboard.push_phone_outbound_audio(bytes(batch))
-                    await asyncio.to_thread(stream.write, bytes(batch))
+                    if stream is None and (time.monotonic() - last_spk_retry) >= 5.0:
+                        last_spk_retry = time.monotonic()
+                        stream = _try_open_speaker()
+                    if stream is not None:
+                        try:
+                            await asyncio.to_thread(stream.write, bytes(batch))
+                        except (RuntimeError, asyncio.CancelledError):
+                            raise
+                        except Exception as _spk_err:
+                            print(f"[AYAT] ⚠️ Speaker write failed ({_spk_err}) — reopening")
+                            try:
+                                stream.stop(); stream.close()
+                            except Exception:
+                                pass
+                            stream = _try_open_speaker()
                 except (RuntimeError, asyncio.CancelledError):
                     break   # executor shutting down — exit cleanly
-        except Exception as e:
-            print(f"[JARVIS] ❌ Play: {e}")
+        except asyncio.CancelledError:
             raise
+        except Exception as e:
+            print(f"[AYAT] ⚠️ Play recover: {e}")
         finally:
             self.set_speaking(False)
-            stream.stop()
-            stream.close()
+            if stream is not None:
+                try:
+                    stream.stop()
+                    stream.close()
+                except Exception:
+                    pass
 
     # ── Morning briefing ────────────────────────────────────────────────────────
 
@@ -2339,7 +2379,7 @@ class JarvisLive:
 
         lang = _val("language")
         name = _val("name")
-        time_str = datetime.now().strftime("%H:%M")
+        time_str = datetime.now().strftime("%I:%M %p").lstrip("0")
 
         # What the briefing covers is the routine's to say (core/routines): the
         # news and its topic, and anything the user added to it. No options is
