@@ -53,6 +53,7 @@ SECTIONS = [
 
 class AyatControlCenter(QWidget):
     closed = pyqtSignal()
+    live_tv_requested = pyqtSignal(str, str)
     _async_sig = pyqtSignal(int, object, str)
     _OW, _OH = 1180, 780
 
@@ -829,6 +830,70 @@ class AyatControlCenter(QWidget):
         def _t8():
             # 9. Movies & Entertainment
             p, l = self._page("Movies & Entertainment")
+            from core import live_tv
+            source = QComboBox()
+            for key, (label, _url) in live_tv.SOURCES.items():
+                source.addItem(label, key)
+            source.setObjectName("live_tv_source")
+            query = self._inp("Search live channels (e.g. Odisha, news, Hindi)")
+            query.setObjectName("live_tv_search")
+            channels = QComboBox()
+            channels.setObjectName("live_tv_channels")
+            channels.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            channels.setMinimumContentsLength(12)
+            channels.setEnabled(False)
+            status = self._out(54)
+            status.setMaximumHeight(83)
+            status.setObjectName("live_tv_status")
+            status.setPlainText("Choose a source and load channels. Playback depends on the broadcaster.")
+            rows = []
+
+            def filter_rows():
+                channels.clear()
+                matches = live_tv.filtered_channels(rows, query.text())
+                for row in matches:
+                    channels.addItem(row["title"] + (" · " + row["group"] if row["group"] else ""), row)
+                channels.setEnabled(bool(matches))
+
+            def change_source():
+                rows.clear()
+                filter_rows()
+                status.setPlainText("Load this catalogue to choose a channel.")
+
+            def load():
+                if id(status) in self._inflight:
+                    return
+                selected = source.currentData()
+                rows.clear()
+                filter_rows()
+                def done(result):
+                    if selected != source.currentData():
+                        status.setPlainText("Source changed; load the selected catalogue.")
+                        return
+                    if not result.get("ok"):
+                        status.setPlainText(result.get("error", "Catalogue unavailable"))
+                        return
+                    rows.extend(result["channels"])
+                    filter_rows()
+                    status.setPlainText(f"{len(rows)} listed channels. Search to narrow the first 300 matches. Availability not verified.")
+                self._run_async(status, lambda: live_tv.load_catalog(selected), "Loading catalogue...", on_result=done)
+
+            def play():
+                row = channels.currentData()
+                if not row or not live_tv.public_stream_url(row["url"]):
+                    status.setPlainText("Load a catalogue and choose a valid channel first.")
+                    return
+                status.setPlainText(f"Playback requested: {row['title']}")
+                self.live_tv_requested.emit(row["url"], row["title"])
+
+            source.currentIndexChanged.connect(change_source)
+            query.textChanged.connect(filter_rows)
+            l.addWidget(QLabel("Live TV · Public channels"))
+            l.addLayout(self._row(source, self._btn("LOAD CHANNELS", load)))
+            l.addWidget(query)
+            l.addLayout(self._row(channels, self._btn("PLAY CHANNEL", play)))
+            l.addWidget(status)
+            l.addWidget(QLabel("Movie discovery"))
             mov_in = self._inp("Movie title...")
             o9 = self._out()
             l.addLayout(self._row(

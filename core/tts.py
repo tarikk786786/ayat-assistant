@@ -16,7 +16,7 @@ from typing import Callable, Optional
 import numpy as np
 try:
     import sounddevice as sd
-except ImportError:
+except (ImportError, OSError):
     sd = None
 
 
@@ -84,6 +84,8 @@ def _play_np(samples, sample_rate: int) -> None:
     """Play float32 mono (or stereo) audio via sounddevice.
     Accepts numpy arrays or PyTorch tensors.
     """
+    if sd is None:
+        raise RuntimeError("Audio playback unavailable: PortAudio is not installed or could not load.")
     sd.play(_to_numpy(samples), sample_rate)
     sd.wait()
 
@@ -97,6 +99,8 @@ def _play_audio_bytes(audio_bytes: bytes) -> None:
         nchannels=1,
     )
     samples = np.array(decoded.samples, dtype=np.float32)
+    if sd is None:
+        raise RuntimeError("Audio playback unavailable: PortAudio is not installed or could not load.")
     sd.play(samples, decoded.sample_rate)
     sd.wait()
 
@@ -123,11 +127,12 @@ class EdgeTTSEngine:
     def speak(self, text: str) -> None:
         loop = asyncio.new_event_loop()
         try:
-            audio_bytes = loop.run_until_complete(self._synth(text))
+            audio_bytes = loop.run_until_complete(asyncio.wait_for(self._synth(text), timeout=15))
         finally:
             loop.close()
-        if audio_bytes:
-            _play_audio_bytes(audio_bytes)
+        if not audio_bytes:
+            raise RuntimeError("Neural voice returned no audio.")
+        _play_audio_bytes(audio_bytes)
 
     async def _synth(self, text: str) -> bytes:
         import edge_tts

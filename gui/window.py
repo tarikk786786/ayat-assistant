@@ -1358,6 +1358,12 @@ class MainWindow(QMainWindow):
         self._tv_btn.setToolTip("Fullscreen focus mode; keeps chat and commands accessible")
         self._tv_btn.clicked.connect(self._toggle_tv_mode)
         row.addWidget(self._tv_btn)
+        self._tv_channels_btn = QPushButton("Channels")
+        self._tv_channels_btn.setMinimumHeight(30)
+        self._tv_channels_btn.setStyleSheet(btn_css("dim", align="center"))
+        self._tv_channels_btn.clicked.connect(self._open_tv_channels)
+        self._tv_channels_btn.hide()
+        row.addWidget(self._tv_channels_btn)
         return bar
 
     def _toggle_tv_mode(self, enabled: bool):
@@ -1369,6 +1375,7 @@ class MainWindow(QMainWindow):
         elif not self._tv_was_fullscreen and self.isFullScreen():
             self.showNormal()
         self._tv_btn.setText("Exit TV" if enabled else "TV mode")
+        self._tv_channels_btn.setVisible(enabled)
         self._fit_side_columns()
 
     def _tick_clock(self):
@@ -3303,8 +3310,29 @@ class MainWindow(QMainWindow):
         ov = getattr(self, "_ayat_hub_overlay", None)
         if ov is None:
             ov = AyatControlCenter(parent=self.centralWidget())
+            ov.live_tv_requested.connect(self._play_live_tv)
             self._ayat_hub_overlay = ov
         return ov
+
+    def _open_tv_channels(self):
+        ov = self._hub()
+        ov.select_workspace("Companion")
+        ov._nav.setCurrentRow(8)
+        self._show_popup(ov, ov._OW, ov._OH)
+
+    def _play_live_tv(self, url: str, title: str):
+        from core.live_tv import public_stream_url
+        from core.security_hub import is_emergency_stopped
+        if is_emergency_stopped() or not public_stream_url(url):
+            self._log.append_log("SYS: Live TV playback blocked.")
+            return
+        if not HAVE_VIDEO or not self._video_player:
+            self._log.append_log("SYS: Live TV needs a working Qt Multimedia backend.")
+            return
+        self._hub()._close()
+        # Reuse the existing HUD surface, mute initially, never open a browser
+        # automatically on IPTV playback failure.
+        self._on_video_open(url, title, True, fallback_url="iptv-no-browser")
 
     def _open_workspace(self, name: str):
         ov = self._hub()

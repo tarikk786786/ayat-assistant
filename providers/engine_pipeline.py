@@ -143,6 +143,8 @@ class PipelineEngine:
         self._history: list[dict] = []
         self._queue: asyncio.Queue = asyncio.Queue()
         self._gen: Optional[asyncio.Task] = None
+        self._stt_job: Optional[asyncio.Task] = None
+        self._stt_lock = asyncio.Lock()
         self._closed = False
         # Tool calls handed out and not yet answered. A model that emits two
         # calls in one turn must have BOTH answered before the next generation,
@@ -262,6 +264,11 @@ class PipelineEngine:
         self._mic_bytes += len(data)
         if self.auto_turn:
             await self._watch_for_turn_end(data)
+        elif self._mic_bytes >= int(16000 * _VAD_MAX_TURN_S * 2):
+            # Bound even an unreleased push-to-talk key.
+            self._mic.clear()
+            self._mic_bytes = 0
+            self._log("SYS: Microphone turn too long; release and retry.")
 
     async def _watch_for_turn_end(self, frame: bytes) -> None:
         """Decide from the audio whether the user has finished speaking."""
@@ -285,6 +292,11 @@ class PipelineEngine:
 
         threshold = max(self._vad_floor * _VAD_FLOOR_MARGIN, _VAD_ABSOLUTE_MIN)
 
+        max_bytes = int(_a.MIC_RATE * _VAD_MAX_TURN_S) * _a.SAMPLE_WIDTH
+        if self._mic_bytes >= max_bytes:
+            self._schedule_transcription()
+            return
+
         if rms >= threshold:
             self._vad_speech_ms += ms
             self._vad_quiet_ms = 0.0
@@ -303,10 +315,19 @@ class PipelineEngine:
             return
 
         self._vad_quiet_ms += ms
-        max_bytes = int(_a.MIC_RATE * _VAD_MAX_TURN_S) * _a.SAMPLE_WIDTH
-        if self._vad_quiet_ms >= _VAD_SILENCE_MS or self._mic_bytes >= max_bytes:
-            self._reset_vad()
-            await self.flush_microphone()
+        if self._vad_quiet_ms >= _VAD_SILENCE_MS:
+            self._schedule_transcription()
+
+    def _schedule_transcription(self) -> None:
+        # Snap the utterance now; do not hold the realtime microphone sender
+        # hostage to a slow STT provider. Only one automatic job is admitted.
+        pcm = b"".join(self._mic)
+        self._mic, self._mic_bytes = [], 0
+        self._reset_vad()
+        if self._stt_job and not self._stt_job.done():
+            self._log("SYS: Speech recognition still busy; please repeat the last phrase.")
+            return
+        self._stt_job = asyncio.create_task(self._transcribe_pcm(pcm, 16000))
 
     def _reset_vad(self) -> None:
         self._vad_speech_ms = 0.0
@@ -382,8 +403,11 @@ class PipelineEngine:
 
     async def close(self) -> None:
         self._closed = True
-        if self._gen and not self._gen.done():
-            self._gen.cancel()
+        jobs = [job for job in (self._gen, self._stt_job) if job and not job.done()]
+        for job in jobs:
+            job.cancel()
+        if jobs:
+            await asyncio.gather(*jobs, return_exceptions=True)
         await self._queue.put(None)
 
     async def warmup(self) -> None:
@@ -407,15 +431,27 @@ class PipelineEngine:
             await asyncio.gather(*jobs, return_exceptions=True)
 
     # ── interruption ─────────────────────────────────────────────────────────
-    def interrupt(self) -> None:
-        """Stop the current generation. Called when the user talks over it.
-
-        The generation is cancelled but the history is left as it is: whatever
-        was already said was heard, and deleting it would make the assistant
-        deny having said something the user is replying to.
-        """
-        if self._gen and not self._gen.done():
+    def interrupt(self) -> bool:
+        """Cancel speech generation and publish an explicit response boundary."""
+        active = bool(self._gen and not self._gen.done() and not self._awaiting)
+        if active:
             self._gen.cancel()
+            self._gen = None  # next user turn may arrive before cancellation settles
+            self._followup = False
+        retained = []
+        dropped = False
+        while not self._queue.empty():
+            msg = self._queue.get_nowait()
+            sc = getattr(msg, "server_content", None)
+            if getattr(msg, "data", None) or (sc and sc.output_transcription):
+                dropped = True
+            else:
+                retained.append(msg)
+        for msg in retained:
+            self._queue.put_nowait(msg)
+        if active or dropped:
+            self._queue.put_nowait(Msg.turn_end())
+        return active or dropped
 
     # ── generation ───────────────────────────────────────────────────────────
     def _queue_generation(self) -> None:
@@ -484,7 +520,7 @@ class PipelineEngine:
             if thinking.hid:
                 self._timing["thought"] = thinking.hid
 
-            text = "".join(said)
+            text = " ".join(said)
 
             # A prompt-mode model answers with JSON instead of a tool-call field.
             if not calls and self.caps.get("tool_format") == "prompt":
@@ -766,17 +802,27 @@ class PipelineEngine:
         if self._stt is None or not self._mic:
             return ""
         pcm, self._mic, self._mic_bytes = b"".join(self._mic), [], 0
+        self._reset_vad()
+        return await self._transcribe_pcm(pcm, sample_rate)
+
+    async def _transcribe_pcm(self, pcm: bytes, sample_rate: int) -> str:
+        async with self._stt_lock:
+            return await self._recognize_pcm(pcm, sample_rate)
+
+    async def _recognize_pcm(self, pcm: bytes, sample_rate: int) -> str:
+        if self._closed:
+            return ""
         from . import audio as _a
 
         self._timing = {"heard_s": _a.duration_s(pcm, sample_rate)}
         t0 = time.monotonic()
         try:
-            text = (await self._stt.transcribe(pcm, sample_rate)).strip()
+            text = (await asyncio.wait_for(self._stt.transcribe(pcm, sample_rate), timeout=15)).strip()
         except Exception as e:
             self._report("speech recognition", self._stt, e)
             return ""
         self._timing["stt"] = time.monotonic() - t0
-        if text:
+        if text and not self._closed:
             # THIS is what the user said, and the only thing that should reach
             # the activity log as "You:". Emitted here rather than in
             # `send_client_content`, which is also how the app injects system
