@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import threading
 from typing import AsyncIterator
 
 import numpy as np
@@ -23,7 +24,8 @@ def _kokoro_installed() -> bool:
 
 
 def _edge_installed() -> bool:
-    return importlib.util.find_spec("edge_tts") is not None
+    return (importlib.util.find_spec("edge_tts") is not None
+            and importlib.util.find_spec("miniaudio") is not None)
 
 
 class KokoroAyatTTS:
@@ -35,53 +37,69 @@ class KokoroAyatTTS:
         except (TypeError, ValueError):
             self.speed = 1.0
         self.use_edge_fallback = bool(cfg.get("use_edge_fallback", True))
+        self._pipeline = None
+        self._pipeline_lang = None
+        self._lock = threading.Lock()
 
     def _synth_pcm_blocking(self, text: str, voice: str) -> bytes:
-        from core.tts import normalize_hinglish_urdu
+        from core.tts import normalize_hinglish_urdu, pick_indian_female_edge_voice, _to_numpy
 
         clean = normalize_hinglish_urdu(text)
         if not clean:
             return b""
-
-        if _kokoro_installed():
-            from kokoro import KPipeline
-
-            lang_code = "h" if voice.startswith("h") else "a"
-            pipe = KPipeline(lang_code=lang_code)
-            chunks: list[np.ndarray] = []
-            for _gs, _ps, audio_arr in pipe(clean, voice=voice, speed=self.speed):
-                if audio_arr is not None and len(audio_arr) > 0:
-                    chunks.append(np.asarray(audio_arr, dtype=np.float32))
-            if chunks:
-                full = np.concatenate(chunks)
-                # Kokoro outputs 24 kHz float32 -> int16 PCM at audio.SPEAKER_RATE (24 kHz)
-                pcm16 = np.clip(full * 32767.0, -32768, 32767).astype(np.int16)
-                return pcm16.tobytes()
+        failures = []
+        # Only Kokoro's advertised Hindi voices are supported by this adapter.
+        # Urdu script needs an Urdu-capable provider; do not silently pronounce it as Hindi.
+        urdu = any("\u0600" <= ch <= "\u06ff" for ch in text)
+        if voice in ("hf_alpha", "hf_beta") and not urdu and _kokoro_installed():
+            try:
+                from kokoro import KPipeline
+                with self._lock:
+                    if self._pipeline is None or self._pipeline_lang != "h":
+                        self._pipeline = KPipeline(lang_code="h")
+                        self._pipeline_lang = "h"
+                    chunks = [_to_numpy(arr) for _, _, arr in
+                              self._pipeline(clean, voice=voice, speed=self.speed)
+                              if arr is not None and len(arr)]
+                if chunks:
+                    return audio.to_pcm16(np.concatenate(chunks))
+                failures.append("Kokoro returned no audio")
+            except Exception as exc:
+                failures.append(f"Kokoro failed ({type(exc).__name__})")
 
         if self.use_edge_fallback and _edge_installed():
-            import io
-            import edge_tts
+            try:
+                import edge_tts
+                import miniaudio
 
-            edge_voice = "en-IN-NeerjaNeural" if voice.startswith("hf_") else voice
+                default = "hi-IN-SwaraNeural" if voice.startswith("hf_") else voice
+                edge_voice = pick_indian_female_edge_voice(text, default)
+                rate = f"{round((self.speed - 1) * 100):+d}%"
 
-            async def _fetch() -> bytes:
-                comm = edge_tts.Communicate(clean, edge_voice)
-                buf = io.BytesIO()
-                async for msg in comm.stream():
-                    if msg.get("type") == "audio":
-                        buf.write(msg["data"])
-                return buf.getvalue()
+                async def _fetch() -> bytes:
+                    buf = bytearray()
+                    comm = edge_tts.Communicate(text, edge_voice, rate=rate)
+                    async for msg in comm.stream():
+                        if msg.get("type") == "audio":
+                            buf.extend(msg["data"])
+                    return bytes(buf)
 
-            mp3_bytes = asyncio.run(_fetch())
-            if mp3_bytes:
-                try:
-                    return audio.wav_to_pcm(mp3_bytes, audio.SPEAKER_RATE)
-                except Exception:
-                    pass
+                mp3_bytes = asyncio.run(asyncio.wait_for(_fetch(), timeout=30))
+                if not mp3_bytes:
+                    raise RuntimeError("EdgeTTS returned no audio")
+                decoded = miniaudio.decode(mp3_bytes,
+                    output_format=miniaudio.SampleFormat.SIGNED16,
+                    nchannels=1, sample_rate=audio.SPEAKER_RATE)
+                pcm = np.asarray(decoded.samples, dtype="<i2").tobytes()
+                if not pcm:
+                    raise RuntimeError("Decoder returned no PCM")
+                return pcm
+            except Exception as exc:
+                failures.append(f"EdgeTTS failed ({type(exc).__name__})")
 
         raise RuntimeError(
-            "Kokoro-82M (`kokoro>=0.9`) is not installed in this Python environment. "
-            "Install `kokoro` or enable System voice fallback."
+            "AYAT voice unavailable: " + ("; ".join(failures) or
+            "install optional kokoro or edge-tts and miniaudio, or select another voice provider.")
         )
 
     async def speak(self, text: str, voice: str = "") -> AsyncIterator[bytes]:
@@ -91,11 +109,11 @@ class KokoroAyatTTS:
             yield piece
 
     def probe(self) -> tuple[bool, str]:
-        if _kokoro_installed():
-            return True, f"Kokoro-82M installed (voice={self.voice}, speed={self.speed}x)"
+        if self.voice in ("hf_alpha", "hf_beta") and _kokoro_installed():
+            return True, "Kokoro package detected; synthesis not yet tested"
         if self.use_edge_fallback and _edge_installed():
-            return True, f"EdgeTTS fallback ready (en-IN-NeerjaNeural; kokoro package not installed)"
-        return False, "Neither `kokoro` nor `edge_tts` is installed in this Python environment."
+            return True, f"EdgeTTS and decoder detected; network synthesis not yet tested"
+        return False, "No compatible Kokoro voice or EdgeTTS + miniaudio decoder available."
 
 
 def _make(cfg: dict) -> KokoroAyatTTS:
@@ -125,7 +143,7 @@ PROVIDER = {
         },
     ),
     "needs": (
-        Field("voice", "Voice", kind="choice", choices=("hf_alpha", "hf_beta", "en-IN-NeerjaNeural"), default="hf_alpha", required=False),
+        Field("voice", "Voice", kind="choice", choices=("hf_alpha", "hf_beta", "hi-IN-SwaraNeural", "ur-IN-GulNeural", "en-IN-NeerjaNeural"), default="hf_alpha", required=False),
         Field("speed", "Speaking speed", kind="number", default=1.0, required=False),
         Field("use_edge_fallback", "Allow EdgeTTS fallback if Kokoro missing", kind="bool", default=True, required=False),
     ),

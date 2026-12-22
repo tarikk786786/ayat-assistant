@@ -155,6 +155,10 @@ class ActionRegistry:
 
     # -- called by main.py from _execute_tool --
     def run(self, name: str, parameters: dict, ctx: dict | None = None) -> str:
+        from core.security_hub import tool_execution_blocked
+        from core import outcome
+        if tool_execution_blocked():
+            return outcome.failed(name, "emergency stop active or permissions unavailable")
         rec = self._actions.get(name)
         if rec is None or not rec.valid:
             return f"Action '{name}' is not available."

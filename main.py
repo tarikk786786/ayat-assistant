@@ -1763,6 +1763,10 @@ class JarvisLive:
         if self.session is not None and getattr(self, "_life_advisory_session", None) is self.session:
             return types.FunctionResponse(id=fc.id, name=name,
                 response={"result": "Blocked: proactive check-in is speech-only. Await the user's next explicit request."})
+        from core.security_hub import tool_execution_blocked
+        if tool_execution_blocked():
+            return types.FunctionResponse(id=fc.id, name=name,
+                response={"result": "Blocked: emergency stop active or permissions unavailable."})
         args = dict(fc.args or {})
 
         print(f"[JARVIS] 🔧 {name}  {args}")

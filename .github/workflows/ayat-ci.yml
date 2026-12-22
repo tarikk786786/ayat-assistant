@@ -2,7 +2,7 @@ name: AYAT CI
 
 on:
   push:
-    branches: [main, ayat-upgrade]
+    branches: [main, ayat-upgrade, "codex/**"]
   pull_request:
     branches: [main, ayat-upgrade]
 
@@ -15,10 +15,18 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install lightweight test dependencies
-        run: python -m pip install --upgrade pip pytest pytest-asyncio ruff psutil httpx numpy
+        run: python -m pip install --upgrade pip pytest pytest-asyncio ruff psutil httpx numpy PyQt6 miniaudio
       - name: Compile check
         run: python -m py_compile main.py core/settings_service.py core/livekit_calling.py core/call_manager.py core/resource_governor.py core/security_hub.py core/nearby_alerts.py core/activepieces_gateway.py core/mcp_registry.py
       - name: Ruff critical lint
         run: ruff check core providers memory gui main.py --select F821,PLW0127,B006,E711,E712
       - name: Run pytest suites
-        run: pytest tests/ -v
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest tests/ -v
+      - name: Require native Hub test coverage
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python -c "import PyQt6.QtWidgets, miniaudio"
+          python -m pytest tests/test_ayat_hub_deep.py::HubQtTests -v

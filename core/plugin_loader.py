@@ -118,6 +118,10 @@ class PluginRegistry:
 
     # -- called by main.py from _execute_tool's else branch --
     def run(self, name: str, parameters: dict, player=None, session_memory=None) -> str:
+        from core.security_hub import tool_execution_blocked
+        from core import outcome
+        if tool_execution_blocked():
+            return outcome.failed(name, "emergency stop active or permissions unavailable")
         rec = self._plugins.get(name)
         if rec is None or not rec.valid:
             return f"Plugin '{name}' is not available."

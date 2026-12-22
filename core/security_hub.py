@@ -110,6 +110,14 @@ def is_emergency_stopped() -> bool:
     return bool(_load_perms().get("emergency_stop_active", False))
 
 
+def tool_execution_blocked() -> bool:
+    """Single fail-closed emergency gate for new tool dispatches."""
+    try:
+        return is_emergency_stopped()
+    except Exception:
+        return True
+
+
 def is_permitted(key: str) -> bool:
     perms = _load_perms()
     if perms.get("emergency_stop_active"):

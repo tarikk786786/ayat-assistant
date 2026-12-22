@@ -101,7 +101,7 @@ def wav_to_pcm(data: bytes, want_rate: int = SPEAKER_RATE) -> bytes:
     with the standard library, so there is nothing to install and nothing that
     behaves differently per platform.
     """
-    if not data:
+    if not data or not (data[:4] == b"RIFF" and data[8:12] == b"WAVE"):
         return b""
     try:
         with wave.open(io.BytesIO(data), "rb") as w:
@@ -144,13 +144,16 @@ def _requantise(frames: bytes, width: int) -> bytes:
 def _salvage(data: bytes, want_rate: int) -> bytes:
     """Find the `data` chunk by hand when the header will not parse."""
     i = data.find(b"data")
-    if i < 0 or len(data) < 28:
+    fmt = data.find(b"fmt ")
+    if i < 0 or fmt < 0 or len(data) < 28:
         return b""
     try:
         rate = struct.unpack_from("<I", data, data.find(b"fmt ") + 12)[0]
         channels = struct.unpack_from("<H", data, data.find(b"fmt ") + 10)[0]
     except Exception:
-        rate, channels = want_rate, 1
+        return b""
+    if not 1 <= channels <= 32 or not 1000 <= rate <= 192000:
+        return b""
     body = data[i + 8:]
     return resample(to_mono(body, channels or 1), rate or want_rate, want_rate)
 

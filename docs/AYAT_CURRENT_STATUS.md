@@ -27,3 +27,11 @@ Verification in a Linux source-audit workspace (not an installed Windows build):
 - Earlier Hub suite: 8 passed, 2 Qt tests skipped. Existing upgrade suite: 7 backend groups passed including 6/6 protected hashes; blocked at PyQt6 frontend. Priority suite: first 3 passed, then Qt blocked. Quick doctor still reports warning/missing Ruff. Full pytest and Ruff unavailable in Linux audit environment.
 - Illustrative pure policy timing on this Linux host: 10,000 evaluations in 0.0560 s (~5.60 microseconds per evaluation); excludes DB I/O, voice and provider calls. This is not a Windows PC benchmark. Zero new mandatory packages; no new background service or model.
 - Live Windows UI, actual microphone/speech, mobile pairing, Swiggy OAuth, and installed executable verification remain pending. This version implements a limited explicit-context decision policy, not full generalized human awareness or autonomous commerce.
+
+## Codex root-cause repair (2026-12-22, proposed branch)
+
+- Fixed the Kokoro/Edge adapter: reusable lazy Hindi pipeline, explicit Urdu routing, timeout, optional miniaudio compressed-audio decoding to 24 kHz mono PCM, and errors rather than silently returning empty or misdecoded MP3 data. Package detection is not evidence of speech quality.
+- New shared fail-closed emergency check before native voice, action registry, and plugin registry dispatch. This prevents new dispatches, not cancellation of every already-running task or blanket per-action transactional authorization.
+- Windows packaging now includes models and integrity metadata, reports full tree size, and stages fresh candidates rather than deleting an existing installation. Existing runtime path migration and installed Windows smoke testing remain pending.
+- Windows CI now installs PyQt6 and miniaudio, explicitly imports them, and runs Hub tests.
+- Local verification: six protected hashes intact, compile checks passed; 16 Life Intelligence tests, 8 backend Hub tests, 5 repair tests passed. One real MP3 decoder test and two Qt tests skipped due to unavailable packages. System Doctor status PASS but quick gate failed because Ruff is missing. Upgrade script passed seven backend groups; priority script passed three checks; both stopped at missing PyQt6. Full pytest unavailable locally. No physical device or live API verification claimed.

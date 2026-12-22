@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import tempfile
 import subprocess
 import sys
 from pathlib import Path
@@ -34,6 +35,7 @@ DATA_DIRS = [
     ("plugins", "plugins"),
     ("locales", "locales"),
     ("agents", "agents"),
+    ("models", "models"),
 ]
 
 EXCLUDES = [
@@ -73,15 +75,10 @@ def main() -> int:
 
     dist_dir = ROOT / "dist"
     build_dir = ROOT / "build"
-    # Preserve existing runtime user data (config/, memory/, logs/, exports/, backups/)
-    # when rebuilding dist/AYAT; only clean PyInstaller internals and build cache.
-    for d in (dist_dir / "AYAT" / "_internal", build_dir / "AYAT"):
-        if d.exists():
-            shutil.rmtree(d, ignore_errors=True)
-    old_exe = dist_dir / "AYAT" / "AYAT.exe"
-    if old_exe.exists():
-        old_exe.unlink()
-
+    # Build in a fresh directory. Never remove or overwrite an installed copy,
+    # including legacy runtime data that may live inside _internal.
+    dist_dir.mkdir(parents=True, exist_ok=True)
+    stage = Path(tempfile.mkdtemp(prefix="ayat-candidate-", dir=dist_dir))
     cmd = [
         str(PYINSTALLER),
         "--noconfirm",
@@ -89,10 +86,12 @@ def main() -> int:
         "--onedir",
         "--windowed",
         "--name", "AYAT",
+        "--distpath", str(stage),
+        "--workpath", str(build_dir / stage.name),
         "--icon", str(ROOT / "config" / "ayat.ico"),
         "--paths", str(ROOT),
     ]
-    if BASE_SITE.exists():
+    if BASE_SITE is not None and BASE_SITE.exists():
         cmd.extend(["--paths", str(BASE_SITE)])
 
     for src, dst in DATA_DIRS:
@@ -100,8 +99,8 @@ def main() -> int:
         if p.exists():
             cmd.extend(["--add-data", f"{p};{dst}"])
 
-    # Include icon assets only (never config/api_keys.json, certs, or asterisk secrets)
-    for icon_name in ("ayat.ico", "ayat_icon.png"):
+    # Include only public icon and integrity metadata (never user config or secrets).
+    for icon_name in ("ayat.ico", "ayat_icon.png", "brain_hashes.json"):
         ip = ROOT / "config" / icon_name
         if ip.exists():
             cmd.extend(["--add-data", f"{ip};config"])
@@ -111,19 +110,20 @@ def main() -> int:
     for mod in HIDDEN_IMPORTS:
         cmd.extend(["--hidden-import", mod])
 
+    cmd.extend(["--add-data", f"{ROOT / 'main.py'};."])
     cmd.append(str(ROOT / "main.py"))
 
     print("Building AYAT.exe...")
     import os
     env = os.environ.copy()
-    if BASE_SITE.exists():
+    if BASE_SITE is not None and BASE_SITE.exists():
         env["PYTHONPATH"] = f"{ROOT}{os.pathsep}{BASE_SITE}"
     res = subprocess.run(cmd, cwd=str(ROOT), env=env)
     if res.returncode != 0:
         return res.returncode
 
     # Ensure empty runtime folders exist beside AYAT.exe without any user secrets
-    out_app = dist_dir / "AYAT"
+    out_app = stage / "AYAT"
     for sub in ("config", "memory", "logs", "exports", "backups"):
         (out_app / sub).mkdir(exist_ok=True)
     # Copy static dashboard & face_model.obj cleanly beside EXE for get_base_dir()
@@ -137,8 +137,19 @@ def main() -> int:
             dst_p.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src_p, dst_p)
 
+    if not (out_app / "AYAT.exe").is_file():
+        print("BUILD_FAILED: PyInstaller did not produce AYAT.exe")
+        return 1
+    installed = dist_dir / "AYAT"
+    if not installed.exists():
+        out_app.rename(installed)
+        stage.rmdir()
+        out_app = installed
+    else:
+        print(f"Existing installation preserved. Test candidate before migrating user data: {out_app}")
     exe_path = out_app / "AYAT.exe"
-    print(f"BUILD_OK: {exe_path} ({exe_path.stat().st_size / 1048576:.2f} MB)")
+    total_bytes = sum(p.stat().st_size for p in out_app.rglob("*") if p.is_file())
+    print(f"BUILD_OK: {exe_path} (launcher {exe_path.stat().st_size / 1048576:.2f} MB, total installed tree {total_bytes / 1048576:.2f} MB)")
     return 0
 
 
