@@ -21,19 +21,32 @@ sys.path.insert(0, str(ROOT))
 
 
 def run(out: Path) -> dict:
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    os.environ.setdefault("QT_QPA_PLATFORM", "windows" if sys.platform == "win32" else "offscreen")
     from PyQt6.QtCore import QPoint
     from PyQt6.QtWidgets import QApplication, QPushButton
+    from PyQt6.QtGui import QFontMetrics, QFontInfo, QFontDatabase
+    from gui.style import hud_font, mono_font
     from gui.window import MainWindow
     from gui.ayat_hub import AyatControlCenter
     from gui.workspaces import WORKSPACES
 
     out.mkdir(parents=True, exist_ok=True)
     app = QApplication.instance() or QApplication([])
+    app.setStyle("Fusion")
     proc = psutil.Process()
     result = {"scope": "native Qt offline display/layout only; no real microphone, camera, AI or TV",
               "platform": sys.platform, "layouts": [], "workspaces": [],
               "issues": [], "screenshots": []}
+    # A geometry pass is meaningless if the font engine renders only missing
+    # glyph boxes. Use the actual Windows QPA platform and inspect glyph coverage.
+    result["font_families"] = len(QFontDatabase.families())
+    result["font_roles"] = {}
+    for role, face in (("display", hud_font(12)), ("mono", mono_font(12))):
+        metrics = QFontMetrics(face)
+        supported = all(metrics.inFontUcs4(ord(c)) for c in "AYAT abc123")
+        result["font_roles"][role] = {"family": QFontInfo(face).family(), "ascii_supported": supported}
+        if not supported:
+            result["issues"].append(f"{role}: required ASCII glyphs unavailable")
 
     def capture(window, name):
         app.processEvents()

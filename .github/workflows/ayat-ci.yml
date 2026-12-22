@@ -32,7 +32,7 @@ jobs:
           python -m pytest tests/test_ayat_hub_deep.py::HubQtTests tests/test_native_workspaces.py::NativeWorkspaceQtTests -v
       - name: Capture native desktop acceptance evidence
         env:
-          QT_QPA_PLATFORM: offscreen
+          QT_QPA_PLATFORM: windows
         run: python tools/native_acceptance.py --out qa-native
       - name: Upload native desktop evidence
         if: always()

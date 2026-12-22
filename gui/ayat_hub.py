@@ -59,7 +59,21 @@ class AyatControlCenter(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setStyleSheet(f"AyatControlCenter {{ background: rgba(0, 6, 10, 248); border: 1px solid {C.BORDER_B}; }}")
+        self.setFont(hud_font(9))
+        self.setStyleSheet(f"""
+            AyatControlCenter {{ background: {C.BG}; border: 1px solid {C.BORDER_B}; }}
+            QWidget#HubPage, QScrollArea {{ background: {C.PANEL}; border: none; }}
+            QLabel, QCheckBox {{ color: {C.TEXT}; background: transparent; }}
+            QComboBox {{ background: {C.PANEL2}; color: {C.WHITE};
+                border: 1px solid {C.BORDER_A}; padding: 5px 8px; min-height: 18px; }}
+            QComboBox:hover {{ border-color: {C.PRI_DIM}; }}
+            QComboBox QAbstractItemView {{ background: {C.PANEL2}; color: {C.WHITE};
+                selection-background-color: {C.PRI_DIM}; selection-color: {C.WHITE}; }}
+            QComboBox:disabled, QCheckBox:disabled {{ color: {C.TEXT_DIM}; }}
+            QCheckBox::indicator {{ width: 14px; height: 14px; border: 1px solid {C.BORDER_B};
+                background: {C.PANEL2}; }}
+            QCheckBox::indicator:checked {{ background: {C.PRI_DIM}; border: 3px solid {C.PRI}; }}
+        """ + scroll_css())
         self._tab_loaders: dict[int, Callable[[], None]] = {}
         self._tab_builders: dict[int, Callable[[], QWidget]] = {}
         self._tab_built: set[int] = set()
@@ -335,7 +349,10 @@ class AyatControlCenter(QWidget):
 
     def _page(self, heading: str):
         w = QWidget()
+        w.setObjectName("HubPage")
+        w.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         scroll = QScrollArea()
+        scroll.viewport().setStyleSheet(f"background: {C.PANEL};")
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidget(w)
