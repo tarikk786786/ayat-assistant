@@ -140,79 +140,18 @@ def _search_in_app(query: str) -> None:
     time.sleep(1.0)
 
 def _desktop_send(app_name: str, receiver: str, message: str) -> str:
-    if not _open_app(app_name):
-        return outcome.failed(
-            "send_message", f"{app_name} could not be opened, so nothing was "
-            f"typed and no message was sent",
-            platform=app_name, to=receiver,
-        )
+    # Never guess the active window or contact for a consequential action.
+    return outcome.failed("send_message", "No verified recipient driver; nothing was sent. Use an approved MCP connector or send manually.", platform=app_name, to=receiver)
 
-    time.sleep(1.0)
-    _search_in_app(receiver)
-    pyautogui.press("enter")
-    time.sleep(0.8)
-
-    _paste_text(message)
-    time.sleep(0.2)
-    pyautogui.press("enter")
-    time.sleep(0.3)
-
-    # UNVERIFIED, AND THAT IS THE HONEST ANSWER.
-    #
-    # Everything above is keystrokes with sleeps between them: press Win, type
-    # the app name, Ctrl+F, type the contact, Enter, paste, Enter. Nothing
-    # reads back which window received any of it. On a machine one second
-    # slower than these sleeps assume, the whole sequence lands somewhere else
-    # — and the old code still returned "Message sent to X via Y."
-    #
-    # There is no read-back to add here without a driver per application, and
-    # `_send_whatsapp` shows what that costs to build. Until one exists for a
-    # given app, the truthful thing is to say the keystrokes went out and the
-    # result is unconfirmed, which is something the user can glance at their
-    # screen and check.
-    return outcome.unverified(
-        "send_message",
-        f"the message was typed into {app_name} blind - no confirmation is "
-        f"available for this app, so it is NOT known to have been sent",
-        platform=app_name, to=receiver,
-    )
 
 def _send_whatsapp(receiver: str, message: str) -> str:
-    """WhatsApp goes through the verified driver when there is one.
-
-    _desktop_send below is a sequence of keystrokes with sleeps between them:
-    it presses Win, types the app name, presses Ctrl+F, types the contact,
-    presses Enter twice and reports success — without ever reading back which
-    window received any of that. When the machine is a second slower than the
-    sleeps assume, the whole sequence lands somewhere else and the user is
-    still told the message was sent.
-
-    plugins/_whatsapp_core.py already drives WhatsApp properly for the calling
-    plugins: it finds the real window, opens the conversation, checks the
-    conversation is the right person's, types, and confirms the box emptied
-    before it says "sent". Using it here costs nothing and removes the one
-    failure that matters — a message reported as delivered that never left.
-
-    The blind path stays as the fallback for a machine where the driver cannot
-    run at all (the plugin file removed, a missing dependency, no WhatsApp).
-    But once the driver HAS run, its answer stands: falling back after it
-    refused to send is how a message ends up typed into the wrong
-    conversation, which is worse than not sending it.
-    """
+    """Fail closed if the verified WhatsApp driver is not available."""
     try:
         from plugins import _whatsapp_core as wa
-    except Exception as e:
-        print(f"[SendMessage] WhatsApp driver unavailable ({e}) — typing blind.")
-        return _desktop_send("WhatsApp", receiver, message)
-
-    try:
-        transport, why = wa.get()
-    except Exception as e:
-        print(f"[SendMessage] WhatsApp driver failed to start ({e}) — typing blind.")
-        return _desktop_send("WhatsApp", receiver, message)
-
+        transport, _ = wa.get()
+    except Exception:
+        transport = None
     if transport is None:
-        print(f"[SendMessage] {why} — typing blind.")
         return _desktop_send("WhatsApp", receiver, message)
 
     sent, failure = transport.send_message_to(receiver, message)
@@ -237,65 +176,12 @@ def _send_discord(receiver: str, message: str) -> str:
 
 
 def _send_instagram(receiver: str, message: str) -> str:
-    _require_pyautogui()
-
-    if not _open_browser_url("https://www.instagram.com/direct/new/"):
-        return outcome.failed(
-            "send_message", "Instagram could not be opened in the browser, so "
-            "nothing was sent", platform="Instagram", to=receiver)
-
-    _paste_text(receiver)
-    time.sleep(1.5)
-
-    pyautogui.press("down")
-    time.sleep(0.3)
-    pyautogui.press("enter")   
-    time.sleep(0.4)
-
-    for _ in range(4):
-        pyautogui.press("tab")
-        time.sleep(0.15)
-    pyautogui.press("enter")
-    time.sleep(2.0)
-
-    _paste_text(message)
-    time.sleep(0.2)
-    pyautogui.press("enter")
-    time.sleep(0.3)
-
-    return outcome.unverified(
-        "send_message",
-        "the message was typed into Instagram in the browser blind - the page "
-        "was never read back, so it is NOT known to have been sent",
-        platform="Instagram", to=receiver)
+    return _desktop_send("Instagram", receiver, message)
 
 
 def _send_messenger(receiver: str, message: str) -> str:
-    _require_pyautogui()
+    return _desktop_send("Messenger", receiver, message)
 
-    if not _open_browser_url("https://www.messenger.com/"):
-        return outcome.failed(
-            "send_message", "Messenger could not be opened in the browser, so "
-            "nothing was sent", platform="Messenger", to=receiver)
-
-
-    _search_in_app(receiver)
-    time.sleep(0.5)
-    pyautogui.press("down")
-    time.sleep(0.3)
-    pyautogui.press("enter")
-    time.sleep(1.0)
-
-    _paste_text(message)
-    time.sleep(0.2)
-    pyautogui.press("enter")
-    time.sleep(0.3)
-
-    return outcome.unverified(
-        "send_message",
-        "the message was typed into Messenger in the browser blind - the page "
-        "was never read back, so it is NOT known to have been sent",
-        platform="Messenger", to=receiver)
 
 _PLATFORM_MAP = [
     ({"whatsapp", "wp", "wapp"},              _send_whatsapp),
@@ -339,8 +225,7 @@ def send_message(
             to=receiver, platform=platform,
         )
 
-    preview = message_text[:50] + ("…" if len(message_text) > 50 else "")
-    print(f"[SendMessage] 📨 {platform} → {receiver}: {preview}")
+    print(f"[SendMessage] 📨 {platform} → {receiver}")
     if player:
         player.write_log(f"[msg] {platform} → {receiver}")   # the message itself IS the news
 

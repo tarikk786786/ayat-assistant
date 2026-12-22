@@ -336,6 +336,9 @@ def _check_rate_limit(base_url: str) -> bool:
 
 def invoke_api_with_fallback(capability_query: str, path: str = "", timeout: float = 8.0) -> dict[str, Any]:
     """Select ranked approved APIs, enforce rate limit + cache, and fallback on failure."""
+    from core.security_hub import tool_execution_blocked
+    if tool_execution_blocked():
+        return {"ok": False, "error": "Emergency stop is active."}
     cands = select_best_api(capability_query, require_free=True, require_approved=True)
     if not cands:
         return {"ok": False, "error": f"No approved free API found for '{capability_query}'."}
@@ -350,6 +353,8 @@ def invoke_api_with_fallback(capability_query: str, path: str = "", timeout: flo
 
     errors: list[str] = []
     for api in cands:
+        if tool_execution_blocked():
+            return {"ok": False, "error": "Emergency stop is active."}
         base = api["base_url"]
         if not _check_rate_limit(base):
             errors.append(f"{api['name']}: rate limited")

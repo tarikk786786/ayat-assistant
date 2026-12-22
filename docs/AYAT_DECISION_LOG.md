@@ -17,3 +17,6 @@ Preserve MainWindow, JarvisUI, backend signals, existing QPainter reactor/face c
 
 ### 2026-12-22 — Native acceptance evidence and clean portable build gate
 Use existing Windows CI for offline screenshot/layout regression and a bounded 180-switch soak. Capture real native widgets, not a mockup. Do not use the user's accounts or pretend physical equipment was available. Portable candidate checks are explicit and require a clean separate Windows checkout so the installed project and settings cannot be replaced. Avoid a large recurring hosted package job on the private repository because free CI allowance is unverified.
+
+### 2026-12-22 — Human-style virtual connector journeys
+Use disposable test accounts and mocked network replies for all provider contracts, actual local MCP JSON-RPC, the existing approval worker, real temporary SQLite/config persistence and native Qt controls in CI. Read-only authentication probes never prove send privileges; account linking still requires the user's credentials/grants. Stop unsafe blind message typing rather than pretend delivery. Require explicit approval for external gateway execution and bind successful idempotency keys to their payload. No new dependencies, models or framework.

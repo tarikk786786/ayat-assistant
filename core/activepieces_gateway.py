@@ -28,7 +28,7 @@ AP_DIR = BASE_DIR / "config" / "activepieces"
 _lock = threading.RLock()
 
 SENSITIVE_CAPABILITIES = frozenset({
-    "send_email", "send_message", "post_social", "delete_file", "purchase", "create_issue"
+    "send_email", "send_message", "post_social", "delete_file", "purchase", "create_issue", "call_tarik"
 })
 
 
@@ -148,16 +148,24 @@ def resolve_and_execute(
     if cap in SENSITIVE_CAPABILITIES and not approved:
         return {"ok": False, "state": "PERMISSION DENIED", "error": f"Explicit user approval required for '{cap}'."}
 
+    cfg = load_api_keys()
+    if cfg.get("activepieces_mcp_url") and not approved:
+        return {"ok": False, "state": "PERMISSION DENIED", "error": "Explicit approval required for external MCP execution."}
+    try:
+        args_hash = hashlib.sha256(json.dumps(args, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()
+    except (TypeError, ValueError):
+        return {"ok": False, "state": "INVALID ARGUMENTS"}
     h = hashlib.sha256(f"{cap}:{idempotency_key}".encode("utf-8")).hexdigest()[:16] if idempotency_key else ""
     with _lock:
         if h:
             for prev in reversed(_load_history()):
                 if prev.get("idem") == h and prev.get("ok"):
+                    if prev.get("args_hash") != args_hash:
+                        return {"ok": False, "state": "IDEMPOTENCY CONFLICT", "error": "Key already used for a different or unknown payload."}
                     cached = dict(prev.get("result") or {})
                     return {**cached, "ok": True, "deduplicated": True, "cached_result": cached}
 
         # 1. Try Activepieces MCP if configured
-        cfg = load_api_keys()
         if cfg.get("activepieces_mcp_url"):
             from core.mcp_registry import call_server_tool
             disc = discover_activepieces_tools()
@@ -165,7 +173,7 @@ def resolve_and_execute(
                 names = {t.get("name") for t in disc.get("tools", [])}
                 if cap in names:
                     res = call_server_tool("activepieces", cap, args)
-                    _record_execution({"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "cap": cap, "via": "activepieces", "ok": bool(res.get("ok")), "idem": h, "result": res})
+                    _record_execution({"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "cap": cap, "via": "activepieces", "ok": bool(res.get("ok")), "idem": h, "args_hash": args_hash, "result": res})
                     return res
 
         # 2. Native AYAT capability fallback
@@ -185,7 +193,7 @@ def resolve_and_execute(
         else:
             native_res = {"ok": False, "state": "NOT CONFIGURED", "error": f"No Activepieces MCP tool or native handler for '{cap}'."}
 
-        _record_execution({"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "cap": cap, "via": "native", "ok": bool(native_res.get("ok")), "idem": h, "result": native_res})
+        _record_execution({"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "cap": cap, "via": "native", "ok": bool(native_res.get("ok")), "idem": h, "args_hash": args_hash, "result": native_res})
         audit_event("gateway_execute", {"capability": cap, "ok": bool(native_res.get("ok"))})
         return native_res
 

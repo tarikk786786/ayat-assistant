@@ -860,8 +860,10 @@ class AyatControlCenter(QWidget):
         def _t10():
             # 11. Connected Accounts
             p, l = self._page("Connected Accounts (Token Management)")
-            from core.accounts_hub import PROVIDERS, get_account_statuses, revoke_account_token, set_account_token
-            prov_box = QComboBox(); prov_box.addItems([x["key"] for x in PROVIDERS])
+            from core.accounts_hub import PROVIDERS, get_account_statuses, revoke_account_token, set_account_token, set_whatsapp_business_account_id
+            prov_box = QComboBox()
+            for provider in PROVIDERS: prov_box.addItem(provider["label"], provider)
+            waba_in = self._inp("WhatsApp Business account ID (not a phone number)")
             tok_in = self._inp("Paste token/API key (stored locally, never shown)..."); tok_in.setEchoMode(QLineEdit.EchoMode.Password)
             o11 = self._out()
             def _a_ref(): self._display(o11, get_account_statuses())
@@ -869,18 +871,18 @@ class AyatControlCenter(QWidget):
                 value = tok_in.text().strip()
                 if not value:
                     self._display(o11, "Enter a credential. Use Revoke to remove one."); return
-                res = set_account_token(prov_box.currentText(), value)
+                res = set_account_token(prov_box.currentData()["key"], value)
                 if res.get("ok"):
                     tok_in.clear()
                 self._display(o11, {"result": res, "accounts": get_account_statuses()})
             def _a_rev():
                 if self._confirm("Revoke credential", "Remove the selected stored account credential?"):
-                    self._display(o11, {"result": revoke_account_token(prov_box.currentText()), "accounts": get_account_statuses()})
+                    self._display(o11, {"result": revoke_account_token(prov_box.currentData()["key"]), "accounts": get_account_statuses()})
             def _a_verify():
-                key = prov_box.currentText()
-                pid = next((x["id"] for x in PROVIDERS if x["key"] == key), "")
+                pid = prov_box.currentData()["id"]
                 self._run_async(o11, lambda: __import__("core.accounts_hub", fromlist=["x"]).verify_account_connection(pid), f"Verifying live auth for {pid}...")
             l.addLayout(self._row(prov_box, tok_in))
+            l.addLayout(self._row(waba_in, self._btn("SAVE BUSINESS ID", lambda: self._display(o11, set_whatsapp_business_account_id(waba_in.text())))))
             l.addLayout(self._row(self._btn("SAVE TOKEN", _a_save), self._btn("REVOKE TOKEN", _a_rev), self._btn("VERIFY LIVE AUTH", _a_verify), self._btn("REFRESH", _a_ref)))
             l.addWidget(o11, 1); self._tab_loaders[10] = _a_ref
 

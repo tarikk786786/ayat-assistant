@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from core.security_hub import audit_event
+from core.security_hub import audit_event, is_emergency_stopped
 from memory.config_manager import update_config_values, load_api_keys
 
 PROVIDERS = (
@@ -15,7 +15,8 @@ PROVIDERS = (
     {"id": "tmdb", "label": "TMDB Movies", "key": "tmdb_api_key", "note": "Movie metadata & streaming lookup"},
     {"id": "telegram", "label": "Telegram Bot", "key": "telegram_bot_token", "note": "Official Bot API messaging"},
     {"id": "whatsapp_biz", "label": "WhatsApp Cloud API", "key": "whatsapp_token", "note": "Official Business Cloud API"},
-    {"id": "gmail", "label": "Gmail / Google Calendar", "key": "google_oauth_token", "note": "Requires OAuth 2.0 credentials"},
+    {"id": "gmail", "label": "Gmail", "key": "google_oauth_token", "note": "Requires OAuth 2.0 credentials"},
+    {"id": "calendar", "label": "Google Calendar", "key": "google_oauth_token", "note": "Requires independent calendar read scope"},
     {"id": "outlook", "label": "Outlook / MS Graph", "key": "ms_graph_token", "note": "Requires Microsoft Graph OAuth"},
     {"id": "meta", "label": "Instagram / Facebook", "key": "meta_access_token", "note": "Requires Meta Graph permissions"},
 )
@@ -38,37 +39,83 @@ def get_account_statuses() -> list[dict[str, Any]]:
 
 
 def verify_account_connection(provider_id: str, timeout: float = 5.0) -> dict[str, Any]:
-    """Perform a live lightweight authentication check for the given provider."""
+    """Verify a provider-specific read operation, never sending or posting."""
+    import json
+    import re
     import urllib.error
+    import urllib.parse
     import urllib.request
 
+    def result(status, **extra):
+        return {"ok": status == "authenticated", "id": provider_id,
+                "status": status, "send_verified": False, **extra}
+
+    if is_emergency_stopped():
+        return result("emergency_stopped")
     cfg = load_api_keys()
     entry = next((p for p in PROVIDERS if p["id"] == provider_id), None)
     if not entry:
-        return {"ok": False, "status": "unknown_provider"}
+        return result("unknown_provider")
     tok = str(cfg.get(entry["key"]) or "").strip()
     if len(tok) <= 8:
-        return {"ok": False, "id": provider_id, "status": "not_configured"}
-
+        return result("not_configured")
+    bearer = {"Authorization": f"Bearer {tok}", "User-Agent": "AYAT/1.0"}
+    graph = "https://graph.facebook.com/v27.0"
+    waba = str(cfg.get("whatsapp_business_account_id") or "").strip()
+    if provider_id == "whatsapp_biz" and not re.fullmatch(r"[0-9]{1,32}", waba):
+        return result("missing_configuration", note="Save a WhatsApp Business account ID first.")
+    tmdb_url = "https://api.themoviedb.org/3/movie/11"
+    tmdb_headers = bearer
+    if re.fullmatch(r"[a-fA-F0-9]{32}", tok):
+        tmdb_url += "?" + urllib.parse.urlencode({"api_key": tok})
+        tmdb_headers = {}
     probes = {
-        "github": ("https://api.github.com/user", {"Authorization": f"Bearer {tok}", "User-Agent": "AYAT/1.0"}),
-        "gemini": (f"https://generativelanguage.googleapis.com/v1beta/models?key={tok}", {}),
-        "telegram": (f"https://api.telegram.org/bot{tok}/getMe", {}),
+        "github": ("https://api.github.com/user", bearer, "account profile", lambda d: bool(d.get("login"))),
+        "gemini": ("https://generativelanguage.googleapis.com/v1beta/models", {"x-goog-api-key": tok}, "model list", lambda d: isinstance(d.get("models"), list)),
+        "telegram": (f"https://api.telegram.org/bot{urllib.parse.quote(tok, safe=':')}/getMe", {}, "bot identity", lambda d: d.get("ok") is True and isinstance(d.get("result"), dict) and bool(d["result"].get("id"))),
+        "tmdb": (tmdb_url, tmdb_headers, "movie metadata", lambda d: d.get("id") == 11),
+        "whatsapp_biz": (f"{graph}/{waba}?fields=id", bearer, "business account access", lambda d: str(d.get("id")) == waba),
+        "gmail": ("https://gmail.googleapis.com/gmail/v1/users/me/profile", bearer, "mailbox profile", lambda d: isinstance(d.get("emailAddress"), str) and "@" in d["emailAddress"]),
+        "calendar": ("https://www.googleapis.com/calendar/v3/users/me/calendarList?maxResults=1", bearer, "calendar list", lambda d: isinstance(d.get("items"), list)),
+        "outlook": ("https://graph.microsoft.com/v1.0/me/mailFolders?$top=1&$select=id", bearer, "mail folders", lambda d: isinstance(d.get("value"), list)),
+        "meta": (f"{graph}/me?fields=id", bearer, "Graph identity only", lambda d: bool(d.get("id"))),
     }
-    if provider_id not in probes:
-        return {"ok": False, "id": provider_id, "status": "configured_unverified", "note": "Live probe requires OAuth endpoint"}
+    url, headers, scope, validate = probes[provider_id]
 
-    url, headers = probes[provider_id]
-    req = urllib.request.Request(url, headers=headers)
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+
     try:
+        req = urllib.request.Request(url, headers=headers, method="GET")
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
         with opener.open(req, timeout=timeout) as resp:
-            return {"ok": 200 <= resp.status < 300, "id": provider_id, "status": "authenticated", "http_status": resp.status}
+            code = resp.status
+            raw = resp.read(65537)
+            if len(raw) > 65536 or not 200 <= code < 300:
+                return result("invalid_response", http_status=code, probe_scope=scope)
+            data = json.loads(raw)
+            valid = isinstance(data, dict) and not data.get("error") and validate(data)
+            return result("authenticated" if valid else "invalid_response",
+                          http_status=code, probe_scope=scope)
     except urllib.error.HTTPError as exc:
         st = "auth_required" if exc.code in (401, 403) else f"http_{exc.code}"
-        return {"ok": False, "id": provider_id, "status": st, "http_status": exc.code}
+        return result(st, http_status=exc.code, probe_scope=scope)
+    except (ValueError, TypeError):
+        return result("invalid_response", probe_scope=scope)
     except Exception as exc:
-        return {"ok": False, "id": provider_id, "status": "unreachable", "error": type(exc).__name__}
+        return result("unreachable", error=type(exc).__name__, probe_scope=scope)
+
+
+def set_whatsapp_business_account_id(value: str) -> dict[str, Any]:
+    import re
+
+    clean = value.strip()
+    if clean and not re.fullmatch(r"[0-9]{1,32}", clean):
+        return {"ok": False, "error": "A numeric WhatsApp Business account ID is required."}
+    key = "whatsapp_business_account_id"
+    update_config_values({key: clean} if clean else {}, remove=() if clean else (key,))
+    return {"ok": True, "configured": bool(clean)}
 
 
 def set_account_token(key_name: str, token_value: str) -> dict[str, Any]:
