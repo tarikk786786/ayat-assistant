@@ -85,17 +85,17 @@ def test_fix5_multibrain_rejects_unapproved_tool_and_bad_schema():
     tools = [{"name": "allowed_tool", "parameters": {"type": "object", "required": ["city"]}}]
 
     with patch("core.multi_brain.chat_with_fallback", return_value={"ok": True, "text": json.dumps({"tool_call": {"name": "evil_shell", "args": {"cmd": "rm -rf"}}})}):
-        txt, calls = llm.complete([{"role": "user", "content": "hi"}], tools=tools)
+        txt, calls = llm.complete([{"role": "user", "content": "run allowed_tool"}], tools=tools)
     assert calls == []
     assert "Rejected unauthorized tool" in txt
 
     with patch("core.multi_brain.chat_with_fallback", return_value={"ok": True, "text": json.dumps({"tool_call": {"name": "allowed_tool", "args": {}}})}):
-        txt2, calls2 = llm.complete([{"role": "user", "content": "hi"}], tools=tools)
+        txt2, calls2 = llm.complete([{"role": "user", "content": "run allowed_tool"}], tools=tools)
     assert calls2 == []
     assert "missing required fields" in txt2
 
     with patch("core.multi_brain.chat_with_fallback", return_value={"ok": True, "text": json.dumps({"tool_call": {"name": "allowed_tool", "args": {"city": "Balasore"}}})}):
-        txt3, calls3 = llm.complete([{"role": "user", "content": "hi"}], tools=tools)
+        txt3, calls3 = llm.complete([{"role": "user", "content": "run allowed_tool"}], tools=tools)
     assert txt3 == ""
     assert len(calls3) == 1 and calls3[0].name == "allowed_tool"
 

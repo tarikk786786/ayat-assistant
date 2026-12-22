@@ -1,13 +1,13 @@
 {
-  "recorded_at": 1797781733,
+  "recorded_at": 1797959281,
   "hashes": {
-    "main.py": "ea875692c2704047e9abc6eed352d1404f54f50fff94fd0a2a89cdf60e436b3f",
+    "main.py": "bbf745c8fad9f4e471bb4534e150ced77333855b40a0c03c0167999f5cedc9bd",
     "core/gemini.py": "c31a0d01c2cf4dc2c2119dad39a7524095f506e5bb4eafd1cf2faf8d53bb227e",
     "core/llm_client.py": "54734db111f162db7fd87b21fceb0176e02e67daece4e755948cbafbb5f72ceb",
     "core/tasks/brain.py": "56641aaf705b4b0c2e2225eff7f88d69e4c7503a1824e45a4e33d341970fcfc5",
     "core/tasks/engine.py": "69743b53efba46fee0fcc8df98926c2ce7a7c3b8d1bef415dc59deaad4dae4d8",
-    "providers/engine_pipeline.py": "c371c91ae4b7e777cdf2a5e8a542ebd040abe467c1798994a1ac5b16c20acf0a"
+    "providers/engine_pipeline.py": "164e24874ac97a82fb67ceed9734fbd164ead6ac08f5fc64248647b733f02a7a"
   },
-  "note": "Intentional voice responsiveness and cancellation repair; other four protected digests preserved.",
+  "note": "Intentional bounded conversational recovery; other four protected digests preserved.",
   "line_ending_normalized": "lf"
 }

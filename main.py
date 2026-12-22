@@ -1258,11 +1258,22 @@ class JarvisLive:
         into a dead socket would keep resetting the very timer meant to catch it.
         """
         if self._rx_deadline is None:
-            self._rx_deadline = time.monotonic() + _STALL_LIMIT
+            self._rx_deadline = time.monotonic() + (45.0 if getattr(self, "_engine", None) else _STALL_LIMIT)
 
     def _clear_stall(self) -> None:
         """The server spoke, so the return path is alive."""
         self._rx_deadline = None
+
+    def _response_progress(self, response) -> None:
+        sc = getattr(response, "server_content", None)
+        if getattr(response, "tool_call", None) or (
+                sc and (getattr(sc, "turn_complete", False)
+                        or getattr(sc, "interrupted", False))):
+            self._clear_stall()
+        elif getattr(response, "data", None) or (
+                sc and any(getattr(getattr(sc, name, None), "text", None)
+                           for name in ("input_transcription", "output_transcription"))):
+            self._rx_deadline = time.monotonic() + (45.0 if getattr(self, "_engine", None) else _STALL_LIMIT)
 
     async def _watch_stall(self) -> None:
         """Rebuild the session when a sent turn goes unanswered past the limit.
@@ -2260,11 +2271,9 @@ class JarvisLive:
         try:
             while True:
                 async for response in self.session.receive():
-                    # Anything at all from the server proves the return path is
-                    # alive, so the stall clock stops here rather than in any of
-                    # the branches below — a tool call, a transcript or a bare
-                    # keepalive all count.
-                    self._clear_stall()
+                    # A keepalive is not conversational progress. Continue
+                    # watching partial responses until they actually finish.
+                    self._response_progress(response)
 
                     # ── Session resumption ───────────────────────────────────
                     # The server sends this periodically. `resumable` goes false
@@ -2393,9 +2402,10 @@ class JarvisLive:
                             print(f"[JARVIS] 📞 {fc.name}")
                             fr = await self._execute_tool(fc)
                             fn_responses.append(fr)
-                        await self.session.send_tool_response(
+                        self._arm_stall()
+                        await asyncio.wait_for(self.session.send_tool_response(
                             function_responses=fn_responses
-                        )
+                        ), timeout=8)
                         await self._flush_pending_vision()
                     if response.server_content and response.server_content.turn_complete and not response.tool_call:
                         if getattr(self, "_life_advisory_session", None) is self.session:
@@ -2627,6 +2637,9 @@ class JarvisLive:
         # news and its topic, and anything the user added to it. No options is
         # the briefing as it always was.
         options   = options or {}
+        session = self.session
+        user_activity = self._last_user_speech
+        speak_news = options.get("speak_news", False) is True
         want_news = options.get("news", True) is not False
         _home_city = "Balasore"
         try:
@@ -2659,24 +2672,15 @@ class JarvisLive:
         )
         name_clause = f" Address the user as {name}." if name else ""
 
-        # Inject last session context if available — pop removes it so it's never repeated
-        last = await asyncio.to_thread(pop_last_session)
-        session_clause = ""
-        if last:
-            try:
-                _delta = (datetime.now() - datetime.strptime(last["date"], "%Y-%m-%d")).days
-                _when  = "earlier today" if _delta == 0 else ("yesterday" if _delta == 1 else f"{_delta} days ago")
-            except Exception:
-                _when = "last time"
-            session_clause = (
-                f" Also briefly and naturally mention that {_when}: {last['summary']}"
-            )
-
-        p1 = (
-            f"Greet the user warmly, mention it is {time_str}"
-            f"{', and say you are fetching the news now' if want_news else ''}.{session_clause} "
-            f"Keep it to 2 short sentences max. Do not call any tools.{lang_clause}{name_clause}"
-        )
+        # A background greeting must not recite stale conversation or news.
+        # Keep the prior summary in memory for contextual recall, not narration.
+        if self.session is not session or self._last_user_speech != user_activity:
+            if news_future:
+                news_future.cancel()
+            return
+        p1 = ("Greet the user once in one brief, natural sentence. "
+              "Do not mention news, alerts, time, old conversations or tasks unless asked. "
+              f"Do not call any tools.{lang_clause}{name_clause}")
 
         # Clear the turn-done event so we can wait for Phase 1 to finish
         if self._turn_done_event:
@@ -2726,7 +2730,16 @@ class JarvisLive:
                         self.ui.write_log(f"SYS: News fetch timed out/failed: {e!r}")
                         news_text = ""
 
-                if not self.session:
+                if self.session is not session:
+                    return
+
+                # Always allow the requested dashboard update, but never inject
+                # a second turn into an active conversation.
+                if news_text and not news_text.startswith(("No news found", "Search failed", "Please provide")):
+                    self.ui.show_content("NEWS", news_text)
+                if not speak_news and not extra:
+                    return
+                if (self._last_user_speech != user_activity or not self._routine_ready()):
                     return
 
                 extra_clause = (f"\n\nThen also do this, which the user asked to be part of "
@@ -2741,15 +2754,11 @@ class JarvisLive:
                     p2 = (f"[BRIEFING] The user asked for this to be part of their briefing: "
                           f"{extra} — do it now, using tools if it needs them.{lang_str}")
                 elif not failed:
-                    # Show on UI content panel immediately
-                    default_topic = topic == "top world news today"
-                    self.ui.show_content("NEWS — top world news today" if default_topic else "NEWS",
-                                         news_text)
-
                     p2 = (
                         f"[BRIEFING] Here are today's news headlines ({topic}):\n{news_text}\n\n"
-                        "Pick ONE headline, summarise it in one sentence, then say the full list "
-                        f"is displayed on screen.{no_tools}{extra_clause}{lang_str}"
+                        "These are unverified news reports, not official active warnings. Never infer an emergency. "
+                        "If asked, summarise one report with attribution and no raw URL. "
+                        f"The list is displayed on screen.{no_tools}{extra_clause}{lang_str}"
                     )
                 else:
                     self.ui.write_log(
@@ -3040,6 +3049,7 @@ class JarvisLive:
             )
             async with client.aio.live.connect(model=live_model,
                                                config=config) as session:
+                self.ui.write_log(f"SYS: Gemini Live connected · female voice {get_voice()}")
                 yield session
             return
 
@@ -3057,12 +3067,17 @@ class JarvisLive:
             # voice, loading a model — in the activity log rather than only on a
             # console the user may not be watching.
             cfg = dict(get_provider_config(pid))
-            if pid == "kokoro_tts":
+            if registry.split_id(pid)[0] == "kokoro_tts":
                 from core.voice_guard import get_personality_config
                 personality = get_personality_config()
                 cfg["voice"] = personality["kokoro_voice"]
                 cfg["speed"] = personality["tts_speed"]
             cfg["log"] = self.ui.write_log
+            if slot == "tts":
+                self.ui.write_log(f"SYS: Selected speech provider: {pid}")
+                if registry.split_id(pid)[0] == "system_tts":
+                    self.ui.write_log("SYS: System voices may sound robotic. "
+                                      "Choose a neural voice in Voice settings for natural speech.")
             return registry.build(pid, cfg)
 
         engine = PipelineEngine(part("llm"), part("stt"), part("tts"),
@@ -3144,7 +3159,7 @@ class JarvisLive:
                 # declarations depend on what the engine can serve. On a default
                 # install this returns None in a few microseconds and nothing
                 # below behaves any differently.
-                self._engine_caps = self._resolve_engine_caps()
+                self._engine_caps = await asyncio.to_thread(self._resolve_engine_caps)
                 if self._engine_caps is None and not _gemini_usable():
                     # Nothing can hold the conversation: Gemini has no key (or the
                     # user chose not to use it) and no local engine is set up.
@@ -3179,9 +3194,12 @@ class JarvisLive:
                     _orig_send = session.send_client_content
 
                     async def _send_and_arm(*a, **kw):
-                        result = await _orig_send(*a, **kw)
                         self._arm_stall()
-                        return result
+                        try:
+                            return await asyncio.wait_for(_orig_send(*a, **kw), timeout=8)
+                        except TimeoutError:
+                            self.request_reconnect(keep_context=True, reason="send timeout")
+                            raise
 
                     session.send_client_content = _send_and_arm
 

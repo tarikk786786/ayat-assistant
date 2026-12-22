@@ -89,6 +89,10 @@ class _SysMetrics:
         self.net  = 0.0   
         self.gpu  = -1.0  
         self.tmp  = -1.0  
+        self.disk = -1.0
+        self.uptime = -1.0
+        self.processes = -1
+        self.animation_fps = 12
         self._lock = threading.Lock()
         self._last_net = psutil.net_io_counters()
         self._last_net_t = time.time()
@@ -116,7 +120,28 @@ class _SysMetrics:
 
     def _update(self):
         cpu = psutil.cpu_percent(interval=None)
-        mem = psutil.virtual_memory().percent
+        vm = psutil.virtual_memory()
+        mem = vm.percent
+        disk, uptime, processes = self.disk, self.uptime, self.processes
+        fps = self.animation_fps
+        try:
+            root = os.environ.get("SystemDrive", "C:") + chr(92) if _OS == "Windows" else "/"
+            disk = psutil.disk_usage(root).percent
+            uptime = time.time() - psutil.boot_time()
+            processes = len(psutil.pids())
+        except Exception:
+            pass
+        try:
+            from core.resource_governor import get_resource_policy
+            from core.voice_guard import get_personality_config
+            from core.nearby_alerts import AWARENESS_MONITOR
+            policy = get_resource_policy(get_personality_config()["resource_mode"],
+                snapshot={"system_cpu_pct": cpu, "system_ram_used_pct": mem,
+                          "system_ram_total_gb": vm.total / (1024 ** 3)})["policy"]
+            fps = policy["animation_fps"]
+            AWARENESS_MONITOR.set_interval(policy["awareness_interval_sec"])
+        except Exception:
+            pass
 
         nc  = psutil.net_io_counters()
         now = time.time()
@@ -147,6 +172,8 @@ class _SysMetrics:
             self.net = net
             self.gpu = gpu
             self.tmp = tmp
+            self.disk, self.uptime, self.processes = disk, uptime, processes
+            self.animation_fps = fps
 
     def _get_gpu(self) -> float:
         # pynvml — subprocess-free; initialise once and reuse the handle.
@@ -231,6 +258,8 @@ class _SysMetrics:
                 "net": self.net,
                 "gpu": self.gpu,
                 "tmp": self.tmp,
+                "disk": self.disk, "uptime": self.uptime,
+                "processes": self.processes, "animation_fps": self.animation_fps,
             }
 
 

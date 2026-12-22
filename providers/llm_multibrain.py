@@ -77,11 +77,16 @@ class MultiBrainLLM:
         from core.multi_brain import chat_with_fallback
 
         prompt, system_prompt, images = self._extract_prompt(messages)
-        from core.adaptive_intelligence import plan_turn
+        from core.adaptive_intelligence import plan_turn, is_social_turn
         policy = plan_turn(self._latest_user_text(messages), has_images=bool(images),
                            requested=self.task)
         task_kind = policy.task
         tool_note = ""
+        if policy.task == "fast" and is_social_turn(self._latest_user_text(messages)) and not images:
+            # A bare greeting or thanks requires no tools. Keep the model's
+            # response contextual, but do not send a huge action schema.
+            tools = None
+            tool_note = "\nReply as a brief, natural spoken conversation. No tools or task narration."
         if tools:
             names = [t.get("name", "") for t in tools if isinstance(t, dict) and t.get("name")]
             if names:
@@ -108,14 +113,14 @@ class MultiBrainLLM:
         if not res.get("ok"):
             raise RuntimeError(res.get("error") or "All MultiBrain providers failed")
         raw_text = str(res.get("text") or "").strip()
-        if tools and raw_text.startswith("{") and '"tool_call"' in raw_text:
+        if raw_text.startswith("{") and '"tool_call"' in raw_text:
             try:
                 from core.security_hub import is_emergency_stopped
                 if is_emergency_stopped():
                     return "Emergency stop is active; tool execution blocked.", []
                 allowed = {
                     str(t["name"]): t
-                    for t in tools
+                    for t in (tools or [])
                     if isinstance(t, dict) and t.get("name")
                 }
                 parsed = _json.loads(raw_text)

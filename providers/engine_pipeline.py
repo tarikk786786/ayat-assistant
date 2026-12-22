@@ -103,6 +103,24 @@ _VAD_ABSOLUTE_MIN = 0.006  # ...and never below this, so a silent room's own
 _MAX_TOOL_ROUNDS = 4
 
 
+async def _bounded_events(stream, seconds):
+    """Bound inactivity rather than total audio duration."""
+    iterator = stream.__aiter__()
+    try:
+        while True:
+            try:
+                async with asyncio.timeout(seconds):
+                    event = await anext(iterator)
+            except StopAsyncIteration:
+                return
+            yield event
+    finally:
+        close = getattr(iterator, "aclose", None)
+        if close:
+            async with asyncio.timeout(2):
+                await close()
+
+
 class PipelineEngine:
     """STT -> LLM -> TTS, wearing the Live session's interface."""
 
@@ -487,7 +505,14 @@ class PipelineEngine:
         thinking = _ReasoningFilter()
         pending = ""            # visible text not yet a whole sentence
         try:
-            async for ev in self._llm.chat(self._messages(), self._tools):
+            rounds_open = self._rounds < _MAX_TOOL_ROUNDS
+            messages = self._messages()
+            if not rounds_open:
+                messages = [*messages, {"role": "user", "content":
+                    "Answer with the available results. Do not call another tool."}]
+            voice_ok = True
+            async for ev in _bounded_events(
+                    self._llm.chat(messages, self._tools if rounds_open else None), 40):
                 if ev.get("text"):
                     visible = thinking.feed(ev["text"])
                     if visible and first_word is None:
@@ -506,7 +531,8 @@ class PipelineEngine:
                     for sentence in ready:
                         said.append(sentence)
                         await self._emit(Msg.said(sentence))
-                        await self._speak(sentence)
+                        if voice_ok:
+                            voice_ok = await self._speak(sentence)
                 if ev.get("tool_calls"):
                     calls.extend(ev["tool_calls"])
 
@@ -516,7 +542,8 @@ class PipelineEngine:
                 if first_word is None:
                     first_word = time.monotonic() - t0
                 await self._emit(Msg.said(pending.strip()))
-                await self._speak(pending.strip())
+                if voice_ok:
+                    voice_ok = await self._speak(pending.strip())
             if thinking.hid:
                 self._timing["thought"] = thinking.hid
 
@@ -527,6 +554,15 @@ class PipelineEngine:
                 parsed = _parse_prompt_call(text, set(self.tool_names()))
                 if parsed:
                     calls, text = [parsed], ""
+
+            if calls and not rounds_open:
+                self._log("SYS: Tool round limit reached; no further actions executed.")
+                calls = []
+                if not text:
+                    text = "Abhi task complete nahi hua. Dobara koshish kar sakte hain."
+                    await self._emit(Msg.said(text))
+                    if voice_ok:
+                        await self._speak(text)
 
             if calls:
                 self._rounds += 1
@@ -555,18 +591,6 @@ class PipelineEngine:
                         self._history.append({
                             "role": "tool", "tool_call_id": c.id, "name": c.name,
                             "content": self._done_calls[_signature(c)]})
-
-                if self._rounds > _MAX_TOOL_ROUNDS:
-                    # Wandering rather than converging. Stop asking for tools
-                    # and make it answer with what it has.
-                    self._log(f"SYS: stopping after {_MAX_TOOL_ROUNDS} tool "
-                              f"rounds - answering with what it has.")
-                    self._history.append({
-                        "role": "user",
-                        "content": ("Do not call any more tools. Answer now, "
-                                    "briefly, using what the tools already "
-                                    "returned.")})
-                    fresh = []
 
                 if not fresh:
                     # Everything was a repeat, or the cap was reached: go
@@ -630,12 +654,12 @@ class PipelineEngine:
             await self._emit(Msg.said(_failure_line("the language model", e)))
             await self._emit(Msg.turn_end())
 
-    async def _speak(self, text: str) -> None:
+    async def _speak(self, text: str) -> bool:
         if self._tts is None:
-            return
+            return True
         text = _speakable(text)
         if not text.strip():
-            return
+            return True
         from . import audio as _a
 
         t0 = time.monotonic()
@@ -646,10 +670,14 @@ class PipelineEngine:
         # it — this is the only place that knows both halves.
         kwargs = {}
         language = getattr(self._stt, "detected_language", "")
+        if re.search(r"[ऀ-ॿ]", text):
+            language = "hi"
+        elif re.search(r"[؀-ۿ]", text):
+            language = "ur"
         if language and _accepts_language(self._tts):
             kwargs["language"] = language
         try:
-            async for pcm in self._tts.speak(text, **kwargs):
+            async for pcm in _bounded_events(self._tts.speak(text, **kwargs), 15):
                 if pcm:
                     if first is None:
                         first = time.monotonic() - t0
@@ -663,7 +691,7 @@ class PipelineEngine:
             # reported "I could not reach the model", which sent the search to
             # the language model — the one part that was working.
             self._report("the voice", self._tts, e)
-            return
+            return False
 
         # Accumulated rather than assigned: a turn that calls a tool speaks
         # twice, and the report should show what the voice cost for the whole
@@ -678,6 +706,7 @@ class PipelineEngine:
         # situations that a duration on its own cannot tell apart.
         t["spoke_s"] = t.get("spoke_s", 0.0) + (
             total / float(_a.SPEAKER_RATE * _a.SAMPLE_WIDTH))
+        return bool(total)
 
     # ── where the seconds went ───────────────────────────────────────────────
     # A local pipeline is three services in series, and when a turn takes

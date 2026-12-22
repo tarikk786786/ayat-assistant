@@ -1222,21 +1222,11 @@ class MainWindow(QMainWindow):
         cpu, mem = snap["cpu"], snap["mem"]
         self._g_cpu.set_value(cpu, f"{cpu:.0f}%")
         self._g_mem.set_value(mem, f"{mem:.0f}%")
-        # The UI already has a sampled system snapshot: do not block it on psutil.
-        try:
-            from core.resource_governor import get_resource_policy
-            from core.voice_guard import get_personality_config
-            from core.nearby_alerts import AWARENESS_MONITOR
-            policy = get_resource_policy(get_personality_config()["resource_mode"],
-                snapshot={"system_cpu_pct": cpu, "system_ram_used_pct": mem,
-                          "system_ram_total_gb": psutil.virtual_memory().total / (1024 ** 3)})["policy"]
-            timer = self.hud._tmr
-            interval = max(16, round(1000 / policy["animation_fps"]))
-            if timer.interval() != interval:
-                timer.setInterval(interval)
-            AWARENESS_MONITOR.set_interval(policy["awareness_interval_sec"])
-        except Exception:
-            pass
+        # The worker samples resource policy and slow OS data; the UI only paints.
+        timer = self.hud._tmr
+        interval = max(16, round(1000 / max(1, snap["animation_fps"])))
+        if timer.interval() != interval:
+            timer.setInterval(interval)
 
         gpu = snap["gpu"]
         if gpu >= 0:
@@ -1250,12 +1240,8 @@ class MainWindow(QMainWindow):
         # The disk the system runs from: amber from 85 %, where a full disk
         # starts to slow the computer down.
         if hasattr(self, "_g_disk"):
-            try:
-                root = os.environ.get("SystemDrive", "C:") + "\\" if _OS == "Windows" else "/"
-                du = psutil.disk_usage(root)
-                self._g_disk.set_value(du.percent, f"{du.percent:.0f}%")
-            except Exception:
-                self._g_disk.set_value(0, "N/A")
+            disk = snap["disk"]
+            self._g_disk.set_value(max(0, disk), f"{disk:.0f}%" if disk >= 0 else "N/A")
 
         # NET in MB/s: the graph scales itself, the panel header carries the figure
         net = snap["net"]
@@ -1269,18 +1255,15 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
 
-        try:
-            elapsed = time.time() - psutil.boot_time()
+        elapsed = snap["uptime"]
+        if elapsed >= 0:
             h = int(elapsed // 3600)
             m = int((elapsed % 3600) // 60)
             self._row_uptime.set_value(f"{h:02d}:{m:02d}", "GREEN")
-        except Exception:
+        else:
             self._row_uptime.set_value("--:--", "GREEN")
-
-        try:
-            self._row_proc.set_value(str(len(psutil.pids())))
-        except Exception:
-            self._row_proc.set_value("--")
+        processes = snap["processes"]
+        self._row_proc.set_value(str(processes) if processes >= 0 else "--")
         self._update_connectors()
 
     def _build_header(self) -> QWidget:

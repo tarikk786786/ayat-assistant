@@ -221,7 +221,7 @@ def fetch_nearby_news_and_alerts(
                 if not t or key in seen_titles or _CLICKBAIT_RE.search(t):
                     continue
                 seen_titles.add(key)
-                h["urgent"] = bool(_URGENT_RE.search(t))
+                h["urgent"] = False  # RSS keywords never establish an official warning
                 headlines.append(h)
         headlines.sort(key=lambda x: (not x.get("urgent", False)))
         headlines = headlines[:limit]
@@ -263,14 +263,14 @@ def fetch_nearby_news_and_alerts(
 
     if weather.get("ok"):
         rain = weather.get("rain_prob_pct")
-        warn = " ⚠ HIGH RAIN/STORM RISK" if isinstance(rain, (int, float)) and rain >= 60 else ""
+        warn = " · elevated forecast rain probability" if isinstance(rain, (int, float)) and rain >= 60 else ""
         sections.append(
             f"🌦 WEATHER: {weather.get('temp_c')}°C (feels {weather.get('feels_like_c')}°C), "
             f"Humidity {weather.get('humidity_pct')}%, Rain {rain}%{warn}"
         )
 
     if headlines:
-        block = ["📰 BREAKING & LOCAL NEWS:"]
+        block = ["📰 LOCAL NEWS REPORTS (not verified emergency warnings):"]
         for idx, h in enumerate(headlines, 1):
             tag = "[URGENT] " if h.get("urgent") else ""
             block.append(f"  {idx}. {tag}{h.get('title', '')}\n     {h.get('link', '')}")
@@ -312,7 +312,7 @@ def fetch_nearby_news_and_alerts(
     for g in ig_items:
         to_store.append({"tier": "social", "category": "instagram", "title": g.get("title", ""), "url": g.get("url", ""), "source": "Instagram Public", "urgency": 1})
     for rh in rsshub_items:
-        to_store.append({"tier": "rsshub", "category": "rsshub", "title": rh.get("title", ""), "url": rh.get("url", ""), "source": f"RSSHub:{rh.get('route', '')}", "urgency": 2 if _URGENT_RE.search(rh.get("title", "")) else 1})
+        to_store.append({"tier": "rsshub", "category": "rsshub", "title": rh.get("title", ""), "url": rh.get("url", ""), "source": f"RSSHub:{rh.get('route', '')}", "urgency": 1})
     new_urgent = _store_awareness_items(to_store)
 
     return {
