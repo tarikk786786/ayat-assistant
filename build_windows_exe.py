@@ -27,16 +27,23 @@ def _pyinstaller_command() -> list[str]:
     legacy = ROOT / "evaluation" / ".venv" / "Scripts" / "pyinstaller.exe"
     return [str(legacy)] if legacy.is_file() else []
 
-def _detect_base_site() -> Path | None:
+def _detect_base_sites() -> list[Path]:
+    sites: list[Path] = []
     env_site = os.environ.get("AYAT_BUILD_SITE")
-    if env_site and Path(env_site).exists():
-        return Path(env_site)
+    if env_site:
+        for part in env_site.split(os.pathsep):
+            p = Path(part.strip())
+            if part.strip() and p.exists() and p not in sites:
+                sites.append(p)
+    import site
     import sysconfig
-    purelib = sysconfig.get_path("purelib")
-    if purelib and Path(purelib).exists():
-        return Path(purelib)
-    return None
-BASE_SITE = _detect_base_site()
+    for cand in (sysconfig.get_path("purelib"), site.getusersitepackages()):
+        if cand:
+            p = Path(cand)
+            if p.exists() and p not in sites:
+                sites.append(p)
+    return sites
+BASE_SITES = _detect_base_sites()
 
 DATA_DIRS = [
     ("gui", "gui"),
@@ -105,8 +112,8 @@ def main() -> int:
         "--icon", str(ROOT / "config" / "ayat.ico"),
         "--paths", str(ROOT),
     ]
-    if BASE_SITE is not None and BASE_SITE.exists():
-        cmd.extend(["--paths", str(BASE_SITE)])
+    for s in BASE_SITES:
+        cmd.extend(["--paths", str(s)])
 
     for src, dst in DATA_DIRS:
         p = ROOT / src
@@ -125,7 +132,7 @@ def main() -> int:
         cmd.extend(["--hidden-import", mod])
     # Retain installed optional lightweight voices/connectors; do not install
     # models or packages implicitly during a build.
-    for mod in ("miniaudio", "edge_tts", "mcp"):
+    for mod in ("miniaudio", "edge_tts", "mcp", "websockets", "truststore"):
         if importlib.util.find_spec(mod) is not None:
             cmd.extend(["--hidden-import", mod])
 
@@ -134,8 +141,8 @@ def main() -> int:
 
     print("Building AYAT.exe...")
     env = os.environ.copy()
-    if BASE_SITE is not None and BASE_SITE.exists():
-        env["PYTHONPATH"] = f"{ROOT}{os.pathsep}{BASE_SITE}"
+    if BASE_SITES:
+        env["PYTHONPATH"] = os.pathsep.join([str(ROOT), *(str(s) for s in BASE_SITES)])
     res = subprocess.run(cmd, cwd=str(ROOT), env=env)
     if res.returncode != 0:
         return res.returncode
