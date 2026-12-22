@@ -127,7 +127,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             trigger_emergency_stop("Voice command emergency stop")
             if player is not None:
                 player.write_log("SYS: Emergency stop activated — mic & camera disabled.")
-            return "Emergency stop activated. Microphone and camera permissions are disabled."
+            return "Emergency stop activated. Microphone and camera access is blocked until emergency stop is reset."
 
         if action == "ooda_check":
             from core.ooda_improver import run_ooda_cycle
@@ -167,7 +167,23 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             parts = (query or "").split("|", 2)
             srv, tname = (parts[0].strip(), parts[1].strip()) if len(parts) >= 2 else ("activepieces", query.strip())
             targs = json.loads(parts[2]) if len(parts) >= 3 and parts[2].strip().startswith("{") else {}
-            return json.dumps(call_server_tool(srv, tname, targs), ensure_ascii=False)[:1500]
+            from core import confirm
+            from core.mcp_registry import list_servers
+            entry = next((dict(x) for x in list_servers() if x.get("name") == srv), None)
+            if not entry or not entry.get("approved") or not entry.get("enabled"):
+                return "MCP server unavailable or unapproved."
+            details = json.dumps(targs, ensure_ascii=False)
+            if len(details) > 2000:
+                return "MCP arguments too long for safe confirmation; split the request."
+            def approved_call():
+                current = next((x for x in list_servers() if x.get("name") == srv), None)
+                if current != entry:
+                    return "MCP configuration changed; request confirmation again."
+                result = call_server_tool(srv, tname, targs)
+                if player is not None:
+                    player.show_content("MCP result", json.dumps(result, ensure_ascii=False)[:4000])
+                return "MCP tool completed." if result.get("ok") else "MCP tool failed."
+            return confirm.request("mcp_call", f"Run MCP tool {srv}/{tname}", details, approved_call)
 
         if action == "activepieces_status":
             from core.activepieces_gateway import get_gateway_status
@@ -182,7 +198,26 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             parts = (query or "").split("|", 1)
             cap = parts[0].strip()
             p_args = json.loads(parts[1]) if len(parts) > 1 and parts[1].strip().startswith("{") else {"query": parts[1] if len(parts) > 1 else ""}
-            return json.dumps(resolve_and_execute(cap, p_args), ensure_ascii=False)[:1500]
+            from core import confirm
+            from memory.config_manager import load_api_keys
+            # Existing native read-only operations can execute without an extra click.
+            cfg = load_api_keys()
+            safe_native = {"local_news", "nearby_news", "weather", "web_search", "research",
+                           "github_discover", "discover_apis"}
+            if cap in safe_native and not cfg.get("activepieces_mcp_url"):
+                return json.dumps(resolve_and_execute(cap, p_args), ensure_ascii=False)[:1500]
+            details = json.dumps(p_args, ensure_ascii=False)
+            if len(details) > 2000:
+                return "Gateway arguments too long for safe confirmation; split the request."
+            endpoint = cfg.get("activepieces_mcp_url")
+            def approved_gateway():
+                if load_api_keys().get("activepieces_mcp_url") != endpoint:
+                    return "Gateway configuration changed; request confirmation again."
+                result = resolve_and_execute(cap, p_args, approved=True)
+                if player is not None:
+                    player.show_content("Gateway result", json.dumps(result, ensure_ascii=False)[:4000])
+                return "Gateway action completed." if result.get("ok") else "Gateway action failed."
+            return confirm.request("gateway_call", f"Run gateway action {cap}", details, approved_gateway)
 
         if action == "analyze_data":
             from core.data_analytics import analyze_csv_file, analyze_numbers

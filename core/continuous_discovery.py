@@ -16,7 +16,9 @@ from typing import Any, Callable, Optional
 
 from core.security_hub import audit_event, wrap_untrusted
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+from core.paths import data_dir
+
+BASE_DIR = data_dir()
 DISCOVERY_FILE = BASE_DIR / "config" / "discovery_center.json"
 _DAILY_SEC = 24 * 3600
 

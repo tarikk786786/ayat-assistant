@@ -29,7 +29,9 @@ import httpx
 from core.security_hub import audit_event
 from core.voice_guard import build_personality_context
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+from core.paths import data_dir
+
+BASE_DIR = data_dir()
 STATS_FILE = BASE_DIR / "config" / "brain_stats.json"
 ENV_FILE = BASE_DIR / ".env"
 

@@ -43,7 +43,9 @@ from memory.config_manager import load_api_keys, save_api_keys
 
 log = logging.getLogger("ayat.asterisk")
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+from core.paths import data_dir
+
+BASE_DIR = data_dir()
 ASTERISK_DIR = BASE_DIR / "config" / "asterisk"
 
 KIND_HANGUP = 0x00

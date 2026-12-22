@@ -12,7 +12,9 @@ from typing import Any
 
 import psutil
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+from core.paths import data_dir
+
+BASE_DIR = data_dir()
 
 
 _SKIP_DIRS = {".git", ".venv", "venv", "__pycache__", "node_modules", ".mypy_cache", ".pytest_cache"}

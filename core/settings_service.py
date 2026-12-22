@@ -15,7 +15,9 @@ import threading
 from pathlib import Path
 from typing import Any, Callable
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+from core.paths import data_dir
+
+BASE_DIR = data_dir()
 CONFIG_DIR = BASE_DIR / "config"
 SETTINGS_FILE = CONFIG_DIR / "ayat_personality.json"
 
@@ -51,7 +53,7 @@ SETTINGS_SCHEMA: dict[str, dict[str, Any]] = {
     "wake_phrase": {"type": str, "default": "Hey AYAT"},
     "continuous_mode": {"type": bool, "default": True},
     "owner_verification_enabled": {"type": bool, "default": False},
-    "kokoro_voice": {"type": str, "default": "hf_alpha"},
+    "kokoro_voice": {"type": str, "default": "hf_alpha", "choices": ("hf_alpha", "hf_beta", "hi-IN-SwaraNeural", "ur-IN-GulNeural", "en-IN-NeerjaNeural")},
     "tts_speed": {"type": float, "default": 0.98, "min": 0.5, "max": 2.0},
     "resource_mode": {"type": str, "default": "auto", "choices": ("auto", "ultra_low_power", "lightweight", "balanced", "performance")},
     "camera_enabled": {"type": bool, "default": False},

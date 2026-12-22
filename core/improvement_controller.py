@@ -17,9 +17,11 @@ from typing import Any
 
 import psutil
 
-from core.security_hub import audit_event, is_permitted
+from core.security_hub import audit_event, is_emergency_stopped
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+from core.paths import data_dir
+
+BASE_DIR = data_dir()
 IMP_DIR = BASE_DIR / ".improvement"
 STATE_FILE = IMP_DIR / "STATE.json"
 REQ_FILE = IMP_DIR / "REQUIREMENTS.json"
@@ -42,7 +44,15 @@ def get_controller_config() -> dict[str, Any]:
         try:
             data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
             if isinstance(data, dict):
-                return {**DEFAULT_SCHEDULE, **data}
+                cfg = dict(DEFAULT_SCHEDULE)
+                for key, default in DEFAULT_SCHEDULE.items():
+                    value = data.get(key)
+                    if type(default) is bool:
+                        if type(value) is bool:
+                            cfg[key] = value
+                    elif isinstance(value, (int, float)) and not isinstance(value, bool) and 0 < value <= (100 if key.endswith("_pct") else 10000):
+                        cfg[key] = value
+                return cfg
         except Exception:
             pass
     return dict(DEFAULT_SCHEDULE)
@@ -51,7 +61,8 @@ def get_controller_config() -> dict[str, Any]:
 def save_controller_config(updates: dict[str, Any]) -> dict[str, Any]:
     cfg = {**get_controller_config(), **updates}
     CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-    CONFIG_FILE.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    from core.settings_service import _atomic_write_json
+    _atomic_write_json(CONFIG_FILE, cfg)
     return cfg
 
 
@@ -60,7 +71,7 @@ def compute_scorecard() -> dict[str, Any]:
     from core.security_hub import verify_brain_integrity
     from core.system_diagnostics import _check_ports, _check_sqlite_dbs
 
-    brain_ok = bool(verify_brain_integrity().get("ok", True))
+    brain_ok = bool(verify_brain_integrity().get("ok", False))
     exe_exists = (BASE_DIR / "dist" / "AYAT" / "AYAT.exe").exists()
     aster_cfg = (BASE_DIR / "config" / "asterisk" / "pjsip.conf").exists()
     dbs = _check_sqlite_dbs()
@@ -79,35 +90,28 @@ def compute_scorecard() -> dict[str, Any]:
     blocked_reqs = [r["id"] for r in reqs if r.get("status") == "BLOCKED"]
     total_reqs = max(1, len(reqs))
 
-    func_score = round(100 * passed_reqs / total_reqs)
-    net_score = round(100 * ports_up / max(1, len(ports)))
-    res_score = max(40, min(100, round(120 - ram_pct)))
-    scores = {
-        "functional_completeness": func_score,
-        "architecture_quality": 95 if (brain_ok and db_ok) else 60,
-        "backend_reliability": round((net_score + (100 if db_ok else 50)) / 2),
-        "frontend_quality": 90 if ports.get(8001) else 75,
-        "voice_responsiveness": 80 if "REQ-CALL-03" in blocked_reqs else 92,
-        "ai_capabilities": 95 if brain_ok else 65,
-        "tool_and_mcp": 90 if db_ok else 65,
-        "security_and_privacy": 90 if brain_ok else 55,
-        "resource_efficiency": res_score,
-        "startup_performance": 92 if exe_exists else 75,
-        "stability": 93 if db_ok else 60,
-        "error_recovery": 94 if brain_ok else 65,
-        "maintainability": 93 if brain_ok else 70,
-        "production_readiness": 90 if (exe_exists and aster_cfg) else 72,
-    }
-    overall = round(sum(scores.values()) / len(scores), 1)
+    # Only directly measured observations are scores. Port reachability does
+    # not establish UX quality, voice latency, AI capability or production readiness.
+    scores = {key: None for key in (
+        "functional_completeness", "architecture_quality", "backend_reliability",
+        "frontend_quality", "voice_responsiveness", "ai_capabilities", "tool_and_mcp",
+        "security_and_privacy", "resource_efficiency", "startup_performance", "stability",
+        "error_recovery", "maintainability", "production_readiness")}
+    scores["functional_completeness"] = round(100 * passed_reqs / total_reqs) if reqs else None
     return {
-        "overall_score": overall,
+        "overall_score": scores["functional_completeness"],
+        "score_basis": "Recorded requirement coverage only; not a live quality score",
         "categories": scores,
         "passed_requirements": passed_reqs,
         "total_requirements": len(reqs),
         "blocked_requirements": blocked_reqs,
         "exe_ready": exe_exists,
         "brain_integrity_ok": brain_ok,
+        "observations": {"sqlite_integrity": dbs, "sqlite_ok": db_ok,
+                         "ports": ports, "ports_reachable": ports_up,
+                         "system_ram_pct": ram_pct, "asterisk_config_exists": aster_cfg},
     }
+
 
 
 class ImprovementController:
@@ -135,7 +139,11 @@ class ImprovementController:
 
     def start(self) -> dict[str, Any]:
         with self._lock:
-            if self._running:
+            if is_emergency_stopped():
+                return {"ok": False, "error": "Emergency stop active"}
+            if self._thread is not None and self._thread.is_alive():
+                if self._stop_event.is_set():
+                    return {"ok": False, "error": "Previous worker is still stopping"}
                 return {"ok": True, "already_running": True}
             self._stop_event.clear()
             self._paused = False
@@ -178,11 +186,13 @@ class ImprovementController:
             ram = psutil.virtual_memory().percent
             return cpu > float(cfg.get("max_cpu_pct", 80.0)) or ram > float(cfg.get("max_ram_pct", 90.0))
         except Exception:
-            return False
+            return True
 
     def run_health_check_now(self) -> dict[str, Any]:
         """Run a lightweight non-destructive health & integrity check."""
         cfg = get_controller_config()
+        if is_emergency_stopped():
+            return {"ok": False, "skipped": True, "reason": "Emergency stop active"}
         if self._under_high_load(cfg):
             return {"ok": False, "skipped": True, "reason": "High system CPU/RAM load"}
         try:
@@ -193,7 +203,7 @@ class ImprovementController:
             brain = verify_brain_integrity()
             self._last_runs["health_check"] = time.time()
             self._retry_failures = 0
-            return {"ok": True, "brain_ok": brain.get("ok"), "ram_mb": diag.get("ram_used_mb")}
+            return {"ok": bool(brain.get("ok")), "brain_ok": brain.get("ok"), "resources": diag.get("resources")}
         except Exception as exc:
             self._retry_failures += 1
             return {"ok": False, "error": str(exc), "retry_failures": self._retry_failures}

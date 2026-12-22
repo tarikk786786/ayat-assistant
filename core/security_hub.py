@@ -6,6 +6,8 @@ integrity verification for AYAT.
 from __future__ import annotations
 
 import hashlib
+import os
+import tempfile
 import json
 import re
 import threading
@@ -14,16 +16,18 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-BASE_DIR = Path(__file__).resolve().parent.parent
-CONFIG_DIR = BASE_DIR / "config"
+from core.paths import data_dir, resource
+
+BASE_DIR = resource()
+CONFIG_DIR = data_dir() / "config"
 PERMS_FILE = CONFIG_DIR / "permissions.json"
 AUDIT_FILE = CONFIG_DIR / "audit_log.jsonl"
-BRAIN_HASH_FILE = CONFIG_DIR / "brain_hashes.json"
+BRAIN_HASH_FILE = BASE_DIR / "config" / "brain_hashes.json"
 
 _MAX_AUDIT_BYTES = 512 * 1024  # 512 KB rotating audit log
 _lock = threading.RLock()
 _perms_cache: dict[str, Any] | None = None
-_perms_mtime: float = -1.0
+_perms_mtime: Any = None
 
 DEFAULT_PERMISSIONS: dict[str, Any] = {
     "mic_enabled": True,
@@ -46,48 +50,53 @@ def _load_perms() -> dict[str, Any]:
     global _perms_cache, _perms_mtime
     with _lock:
         try:
-            mtime = PERMS_FILE.stat().st_mtime if PERMS_FILE.exists() else 0.0
+            stat = PERMS_FILE.stat()
+            stamp = (str(PERMS_FILE), stat.st_mtime_ns, stat.st_size)
+            if _perms_cache is not None and stamp == _perms_mtime:
+                return dict(_perms_cache)
+            raw = json.loads(PERMS_FILE.read_text(encoding="utf-8"))
+            if not isinstance(raw, dict):
+                raise ValueError("permissions.json is not an object")
+            if any(type(raw[k]) is not bool for k in DEFAULT_PERMISSIONS if k in raw):
+                raise ValueError("Invalid non-boolean permission")
+            data = {**DEFAULT_PERMISSIONS, **{k: raw[k] for k in DEFAULT_PERMISSIONS if k in raw}}
+        except FileNotFoundError:
+            stamp = (str(PERMS_FILE), None, None)
+            data = dict(DEFAULT_PERMISSIONS)
         except Exception:
-            mtime = 0.0
-        if _perms_cache is not None and mtime == _perms_mtime:
-            return dict(_perms_cache)
-        data = dict(DEFAULT_PERMISSIONS)
-        try:
-            if PERMS_FILE.exists():
-                raw = json.loads(PERMS_FILE.read_text(encoding="utf-8"))
-                if isinstance(raw, dict):
-                    data.update(raw)
-                else:
-                    raise ValueError("permissions.json is not a JSON object")
-        except Exception:
-            # Fail CLOSED on corrupt/unreadable permissions.json
+            # Never treat uncertain or corrupt permissions as affirmative consent.
+            stamp = None
             data = {k: False for k in DEFAULT_PERMISSIONS}
             data["emergency_stop_active"] = True
+            data["require_approval_for_consequential"] = True
         _perms_cache = dict(data)
-        _perms_mtime = mtime
+        _perms_mtime = stamp
         return data
 
 
 def _save_perms(data: dict[str, Any]) -> None:
     global _perms_cache, _perms_mtime
     with _lock:
-        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-        tmp = PERMS_FILE.with_name(PERMS_FILE.name + ".tmp")
-        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        for _attempt in range(4):
-            try:
-                tmp.replace(PERMS_FILE)
-                break
-            except PermissionError:
-                if _attempt == 3:
-                    PERMS_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
-                else:
-                    time.sleep(0.025)
-        _perms_cache = dict(data)
+        PERMS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        fd, name = tempfile.mkstemp(prefix="permissions-", suffix=".tmp", dir=PERMS_FILE.parent)
+        tmp = Path(name)
         try:
-            _perms_mtime = PERMS_FILE.stat().st_mtime
-        except Exception:
-            _perms_mtime = 0.0
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            for attempt in range(4):
+                try:
+                    os.replace(tmp, PERMS_FILE)
+                    break
+                except PermissionError:
+                    if attempt == 3:
+                        raise
+                    time.sleep(0.025)
+        finally:
+            tmp.unlink(missing_ok=True)
+        _perms_cache = None
+        _perms_mtime = None
 
 
 def get_permissions() -> dict[str, Any]:
@@ -97,9 +106,13 @@ def get_permissions() -> dict[str, Any]:
 def set_permission(key: str, value: bool) -> dict[str, Any]:
     if key not in DEFAULT_PERMISSIONS:
         raise ValueError(f"Unknown permission key: {key}")
+    if type(value) is not bool:
+        raise ValueError("Permission value must be boolean")
+    if key == "emergency_stop_active":
+        return trigger_emergency_stop() if value else reset_emergency_stop()
     with _lock:
         perms = _load_perms()
-        perms[key] = bool(value)
+        perms[key] = value
         _save_perms(perms)
     audit_event("permission_change", {"key": key, "value": bool(value)})
     return perms
@@ -129,8 +142,6 @@ def trigger_emergency_stop(reason: str = "User triggered emergency stop") -> dic
     with _lock:
         perms = _load_perms()
         perms["emergency_stop_active"] = True
-        perms["mic_enabled"] = False
-        perms["camera_enabled"] = False
         _save_perms(perms)
     try:
         from core.nearby_alerts import AWARENESS_MONITOR
@@ -142,6 +153,16 @@ def trigger_emergency_stop(reason: str = "User triggered emergency stop") -> dic
         CALL_MANAGER.emergency_stop()
     except Exception:
         pass
+    try:
+        from core.improvement_controller import IMPROVEMENT_CONTROLLER
+        IMPROVEMENT_CONTROLLER.emergency_stop()
+    except Exception:
+        pass
+    try:
+        from core.confirm import resolve
+        resolve(False)
+    except Exception:
+        pass
     audit_event("emergency_stop", {"reason": reason})
     return perms
 
@@ -150,7 +171,6 @@ def reset_emergency_stop() -> dict[str, Any]:
     with _lock:
         perms = _load_perms()
         perms["emergency_stop_active"] = False
-        perms["mic_enabled"] = True
         _save_perms(perms)
     audit_event("emergency_stop_reset", {})
     return perms

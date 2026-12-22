@@ -74,6 +74,11 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 
+from core.paths import migrate_legacy_runtime
+
+# Preserve state from older frozen builds before importing services that read it.
+migrate_legacy_runtime()
+
 import sounddevice as sd
 import numpy as np
 from google import genai
@@ -1769,7 +1774,7 @@ class JarvisLive:
                 response={"result": "Blocked: emergency stop active or permissions unavailable."})
         args = dict(fc.args or {})
 
-        print(f"[JARVIS] 🔧 {name}  {args}")
+        print(f"[AYAT] Tool dispatch: {name}")
         _t_tool = time.monotonic()
         self.ui.set_state("THINKING")
 
@@ -2970,6 +2975,11 @@ class JarvisLive:
             # voice, loading a model — in the activity log rather than only on a
             # console the user may not be watching.
             cfg = dict(get_provider_config(pid))
+            if pid == "kokoro_tts":
+                from core.voice_guard import get_personality_config
+                personality = get_personality_config()
+                cfg["voice"] = personality["kokoro_voice"]
+                cfg["speed"] = personality["tts_speed"]
             cfg["log"] = self.ui.write_log
             return registry.build(pid, cfg)
 

@@ -15,7 +15,9 @@ from typing import Any
 
 from core.security_hub import audit_event
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+from core.paths import data_dir
+
+BASE_DIR = data_dir()
 REG_FILE = BASE_DIR / "config" / "mcp_registry.json"
 _lock = threading.RLock()
 
@@ -38,7 +40,8 @@ def _load() -> dict[str, Any]:
 def _save(data: dict[str, Any]) -> None:
     with _lock:
         REG_FILE.parent.mkdir(parents=True, exist_ok=True)
-        REG_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        from core.settings_service import _atomic_write_json
+        _atomic_write_json(REG_FILE, data)
 
 
 def list_servers() -> list[dict[str, Any]]:
@@ -140,90 +143,139 @@ def health_check_server(name: str) -> dict[str, Any]:
 
 def _stdio_rpc_session(endpoint: str, calls: list[dict[str, Any]], timeout: float = 10.0) -> dict[str, Any]:
     """Run an initialized JSON-RPC 2.0 MCP STDIO session (initialize -> initialized -> requests)."""
+    import queue
     import shlex
     import subprocess
 
-    argv = [a.strip('"') for a in shlex.split(endpoint, posix=False)]
-    if not argv or shutil.which(argv[0]) is None:
-        return {"ok": False, "error": f"Executable not found: {argv[0] if argv else ''}"}
-
-    proc = subprocess.Popen(
-        argv,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
-    responses: list[dict[str, Any]] = []
     try:
-        assert proc.stdin and proc.stdout
-        init_req = {
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "initialize",
-            "params": {
-                "protocolVersion": "2024-11-05",
-                "capabilities": {},
-                "clientInfo": {"name": "AYAT", "version": "1.0"},
-            },
-        }
-        proc.stdin.write(json.dumps(init_req) + "\n")
-        proc.stdin.flush()
+        argv = [arg.strip('"') for arg in shlex.split(endpoint, posix=False)]
+        if not argv or shutil.which(argv[0]) is None:
+            return {"ok": False, "error": "MCP executable not found"}
+        proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+    except (ValueError, OSError) as exc:
+        return {"ok": False, "error": f"MCP process launch failed ({type(exc).__name__})"}
+    deadline = time.monotonic() + max(0.1, float(timeout))
+    messages: queue.Queue = queue.Queue(maxsize=128)
+    stop = threading.Event()
+    stderr_count = [0]
+    responses: list[dict] = []
 
-        deadline = time.monotonic() + max(1.0, float(timeout))
-        init_ok = False
-        while time.monotonic() < deadline:
-            line = proc.stdout.readline()
-            if not line:
-                break
-            line = line.strip()
-            if not line.startswith("{"):
-                continue
+    def publish(item):
+        while not stop.is_set():
             try:
-                obj = json.loads(line)
-                responses.append(obj)
-                if obj.get("id") == 1 and "result" in obj:
-                    init_ok = True
+                messages.put(item, timeout=0.05)
+                return
+            except queue.Full:
+                continue
+
+    def read_stdout():
+        try:
+            for line in iter(lambda: proc.stdout.readline(1024 * 1024 + 1), ""):
+                if stop.is_set():
                     break
-                if obj.get("id") == 1 and "error" in obj:
-                    return {"ok": False, "error": f"MCP initialize failed: {obj['error']}", "responses": responses}
-            except Exception:
-                pass
+                if len(line) > 1024 * 1024:
+                    publish(RuntimeError("MCP response exceeds size limit"))
+                    return
+                try:
+                    obj = json.loads(line)
+                    if isinstance(obj, dict):
+                        publish(obj)
+                except ValueError:
+                    continue
+        except (OSError, ValueError):
+            pass
+        finally:
+            publish(None)
 
-        if not init_ok:
-            return {"ok": False, "error": "MCP STDIO server did not complete initialize handshake", "responses": responses}
+    def drain_stderr():
+        try:
+            for line in iter(lambda: proc.stderr.read(4096), ""):
+                stderr_count[0] += len(line)
+        except (OSError, ValueError):
+            pass
 
-        follow_msgs = [{"jsonrpc": "2.0", "method": "notifications/initialized"}] + list(calls)
-        payload = "\n".join(json.dumps(m) for m in follow_msgs) + "\n"
-        rem_timeout = max(1.0, deadline - time.monotonic())
-        out, err = proc.communicate(input=payload, timeout=rem_timeout)
-        for line in out.splitlines():
-            line = line.strip()
-            if not line.startswith("{"):
-                continue
+    def send(message):
+        # Bound request size and writing time even if the child never reads stdin.
+        payload = json.dumps(message) + "\n"
+        if len(payload.encode("utf-8")) > 1024 * 1024:
+            raise ValueError("MCP request exceeds size limit")
+        done = threading.Event()
+        errors = []
+        def write():
             try:
-                responses.append(json.loads(line))
-            except Exception:
-                pass
-        return {"ok": bool(responses), "responses": responses, "stderr": err.strip()[:300]}
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        return {"ok": False, "error": f"MCP STDIO timed out after {timeout}s"}
+                proc.stdin.write(payload)
+                proc.stdin.flush()
+            except (OSError, ValueError) as exc:
+                errors.append(exc)
+            finally:
+                done.set()
+        threading.Thread(target=write, daemon=True).start()
+        if not done.wait(max(0, deadline - time.monotonic())):
+            raise TimeoutError("MCP write timed out")
+        if errors:
+            raise RuntimeError("MCP stdin closed")
+
+    def receive(request_id):
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("MCP response timed out")
+            try:
+                obj = messages.get(timeout=remaining)
+            except queue.Empty:
+                raise TimeoutError("MCP response timed out") from None
+            if obj is None:
+                raise RuntimeError("MCP server closed stdout")
+            if isinstance(obj, Exception):
+                raise obj
+            if obj.get("id") == request_id:
+                responses.append(obj)
+                return obj
+
+    threads = [threading.Thread(target=read_stdout, daemon=True),
+               threading.Thread(target=drain_stderr, daemon=True)]
+    for thread in threads:
+        thread.start()
+    try:
+        send({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+              "params": {"protocolVersion": "2024-11-05", "capabilities": {},
+                         "clientInfo": {"name": "AYAT", "version": "1.0"}}})
+        init = receive(1)
+        if "result" not in init:
+            return {"ok": False, "error": "MCP initialize rejected", "responses": responses}
+        send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        for request in calls:
+            from core.security_hub import tool_execution_blocked
+            if tool_execution_blocked():
+                return {"ok": False, "error": "Emergency stop active"}
+            send(request)
+            if "id" in request:
+                receive(request["id"])
+        return {"ok": True, "responses": responses}
+    except (TimeoutError, RuntimeError, ValueError) as exc:
+        return {"ok": False, "error": str(exc)}
     finally:
-        for stream in (proc.stdin, proc.stdout, proc.stderr):
-            try:
-                if stream:
-                    stream.close()
-            except Exception:
-                pass
+        stop.set()
         if proc.poll() is None:
-            proc.terminate()
             try:
-                proc.wait(timeout=1.5)
-            except Exception:
                 proc.kill()
+            except OSError:
+                pass
+        try:
+            proc.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            pass
+        for thread in threads:
+            thread.join(timeout=0.1)
+        for stream in (proc.stdin, *(stream for stream, thread in zip((proc.stdout, proc.stderr), threads) if not thread.is_alive())):
+            try:
+                stream.close()
+            except (OSError, ValueError):
+                pass
+        if stderr_count[0]:
+            # Never include raw server stderr (may contain authorization headers).
+            audit_event("mcp_stderr", {"characters": stderr_count[0]})
 
 
 def _remote_headers_for_server(srv: dict[str, Any] | None) -> dict[str, str]:
@@ -299,6 +351,9 @@ def _remote_mcp_session(
 
 def list_server_tools(name: str, timeout: float = 10.0) -> dict[str, Any]:
     """Initialize an approved STDIO, SSE, or Streamable-HTTP MCP server and list tools."""
+    from core.security_hub import tool_execution_blocked
+    if tool_execution_blocked():
+        return {"ok": False, "error": "Emergency stop active"}
     srv = next((s for s in list_servers() if s.get("name") == name), None)
     if not srv:
         return {"ok": False, "error": f"Server '{name}' not found"}

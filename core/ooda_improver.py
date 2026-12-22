@@ -13,10 +13,12 @@ from pathlib import Path
 from typing import Any
 
 from core.backup_manager import create_backup, restore_backup
-from core.security_hub import audit_event, read_recent_audit, verify_brain_integrity
+from core.security_hub import audit_event, read_recent_audit, verify_brain_integrity, is_emergency_stopped, is_permitted
 from core.upgrader import check_upstream_updates, discover_and_upgrade_models
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+from core.paths import data_dir
+
+BASE_DIR = data_dir()
 HISTORY_FILE = BASE_DIR / "config" / "improvement_history.json"
 
 
@@ -34,7 +36,8 @@ def _record(entry: dict[str, Any]) -> None:
     hist = _load_history()
     hist.insert(0, entry)
     HISTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
-    HISTORY_FILE.write_text(json.dumps(hist[:50], indent=2), encoding="utf-8")
+    from core.settings_service import _atomic_write_json
+    _atomic_write_json(HISTORY_FILE, hist[:50])
 
 
 def get_history() -> list[dict[str, Any]]:
@@ -43,6 +46,8 @@ def get_history() -> list[dict[str, Any]]:
 
 def run_ooda_cycle(apply_model_upgrade: bool = True) -> dict[str, Any]:
     """Run Observe -> Orient -> Decide -> Act safely without touching protected brain files."""
+    if is_emergency_stopped():
+        return {"ok": False, "error": "Emergency stop active"}
     # 1. Observe
     brain = verify_brain_integrity()
     recent_errors = [e for e in read_recent_audit(30) if e.get("status") != "ok"]
@@ -68,17 +73,23 @@ def run_ooda_cycle(apply_model_upgrade: bool = True) -> dict[str, Any]:
     backup_info = None
     model_res = None
 
-    if apply_model_upgrade:
+    if apply_model_upgrade and brain.get("ok") and is_permitted("auto_upgrade_models"):
         backup_info = create_backup(label="pre-ooda")
-        model_res = discover_and_upgrade_models()
-        actions_taken.append(model_res.get("message", "model check"))
+        if backup_info.get("ok") and is_permitted("auto_upgrade_models"):
+            model_res = discover_and_upgrade_models()
+            actions_taken.append(model_res.get("message", "model check"))
+        else:
+            actions_taken.append("Model upgrade blocked: backup failed or permission revoked")
+    elif apply_model_upgrade:
+        actions_taken.append("Model upgrade blocked: integrity or permission gate")
 
     # 4. Act & Verify health
     brain_after = verify_brain_integrity()
     rolled_back = False
     if brain.get("ok") and not brain_after.get("ok") and backup_info and backup_info.get("ok"):
-        restore_backup(backup_info["path"])
-        rolled_back = True
+        restored = restore_backup(backup_info["path"])
+        brain_after = verify_brain_integrity()
+        rolled_back = bool(restored.get("ok") and brain_after.get("ok"))
 
     report = {
         "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),

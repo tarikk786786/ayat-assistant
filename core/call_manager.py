@@ -19,7 +19,9 @@ from typing import Any, Callable
 
 from core.security_hub import audit_event, is_emergency_stopped, is_permitted, trigger_emergency_stop
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+from core.paths import data_dir
+
+BASE_DIR = data_dir()
 HISTORY_FILE = BASE_DIR / "memory" / "call_history.json"
 POLICY_FILE = BASE_DIR / "config" / "call_policy.json"
 

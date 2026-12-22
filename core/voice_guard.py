@@ -15,7 +15,9 @@ import numpy as np
 
 from core.security_hub import audit_event, is_permitted, set_permission
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+from core.paths import data_dir
+
+BASE_DIR = data_dir()
 CONFIG_DIR = BASE_DIR / "config"
 PERSONALITY_FILE = CONFIG_DIR / "ayat_personality.json"
 VOICEPRINT_FILE = CONFIG_DIR / "owner_voiceprint.json"

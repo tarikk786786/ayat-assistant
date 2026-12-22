@@ -525,8 +525,9 @@ class AyatControlCenter(QWidget):
             live_voice = QComboBox(); live_voice.addItems(AVAILABLE_VOICES); live_voice.setCurrentText(get_voice())
             wake_in = QLabel("Wake phrase: Hey AYAT (fixed by installed wake model)")
             wake_in.setWordWrap(True)
-            k_voice = QComboBox(); k_voice.addItems(list(KOKORO_INDIAN_VOICES))
-            if cfg.get("kokoro_voice") in KOKORO_INDIAN_VOICES:
+            voice_options = (*KOKORO_INDIAN_VOICES, "hi-IN-SwaraNeural", "ur-IN-GulNeural", "en-IN-NeerjaNeural")
+            k_voice = QComboBox(); k_voice.addItems(list(dict.fromkeys(voice_options)))
+            if cfg.get("kokoro_voice") in voice_options:
                 k_voice.setCurrentText(cfg.get("kokoro_voice"))
             k_spd = self._inp("Speed (0.7-1.5)"); k_spd.setText(str(cfg.get("tts_speed", "0.98")))
             o2 = self._out()
@@ -548,12 +549,15 @@ class AyatControlCenter(QWidget):
                 except ValueError:
                     spd = 0.98
                 k_spd.setText(str(spd))
+                previous = get_personality_config()
                 update_personality_config(
                     wake_phrase="Hey AYAT",
                     kokoro_voice=k_voice.currentText(),
                     tts_speed=spd,
                 )
-                changed = live_voice.currentText() != get_voice()
+                changed = (live_voice.currentText() != get_voice()
+                           or previous["kokoro_voice"] != k_voice.currentText()
+                           or previous["tts_speed"] != spd)
                 save_voice(live_voice.currentText())
                 if changed:
                     cb = getattr(self.window(), "on_voice_change", None)

@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import Any
 
 from core.security_hub import audit_event
-from memory.config_manager import _read_for_write, _write_config, load_api_keys
+from memory.config_manager import update_config_values, load_api_keys
 
 PROVIDERS = (
     {"id": "gemini", "label": "Google Gemini", "key": "gemini_api_key", "note": "Primary AI voice & reasoning"},
@@ -68,23 +68,22 @@ def verify_account_connection(provider_id: str, timeout: float = 5.0) -> dict[st
         st = "auth_required" if exc.code in (401, 403) else f"http_{exc.code}"
         return {"ok": False, "id": provider_id, "status": st, "http_status": exc.code}
     except Exception as exc:
-        return {"ok": False, "id": provider_id, "status": "unreachable", "error": str(exc)}
+        return {"ok": False, "id": provider_id, "status": "unreachable", "error": type(exc).__name__}
 
 
 def set_account_token(key_name: str, token_value: str) -> dict[str, Any]:
     valid_keys = {p["key"] for p in PROVIDERS}
     if key_name not in valid_keys:
         return {"ok": False, "error": f"Unknown provider key: {key_name}"}
-    data = _read_for_write()
     clean = token_value.strip()
-    if clean:
-        data[key_name] = clean
-    else:
-        data.pop(key_name, None)
-    _write_config(data)
+    update_config_values({key_name: clean} if clean else {}, remove=() if clean else (key_name,))
     audit_event("account_token_update", {"key_name": key_name, "configured": bool(clean)})
     return {"ok": True, "configured": bool(clean)}
 
 
 def revoke_account_token(key_name: str) -> dict[str, Any]:
-    return set_account_token(key_name, "")
+    """Remove local credentials, not revoke the provider-side OAuth grant."""
+    result = set_account_token(key_name, "")
+    if result.get("ok"):
+        result["note"] = "Removed locally; revoke provider access in the provider account if needed."
+    return result

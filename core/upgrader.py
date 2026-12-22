@@ -23,7 +23,9 @@ UPSTREAM_REPO = "https://github.com/FatihMakes/Mark-LVIII"
 UPSTREAM_GIT = "https://github.com/FatihMakes/Mark-LVIII.git"
 UPSTREAM_API = "https://api.github.com/repos/FatihMakes/Mark-LVIII/commits/main"
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+from core.paths import data_dir
+
+BASE_DIR = data_dir()
 CONFIG_DIR = BASE_DIR / "config"
 STATE_FILE = CONFIG_DIR / "upgrade_state.json"
 MODEL_CACHE_FILE = CONFIG_DIR / "model_upgrades.json"

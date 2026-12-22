@@ -20,7 +20,9 @@ from typing import Any
 from core.security_hub import audit_event, is_emergency_stopped
 from memory.config_manager import load_api_keys
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+from core.paths import data_dir
+
+BASE_DIR = data_dir()
 HISTORY_FILE = BASE_DIR / "memory" / "gateway_history.json"
 AP_DIR = BASE_DIR / "config" / "activepieces"
 _lock = threading.RLock()

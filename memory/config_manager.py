@@ -87,6 +87,16 @@ def _read_for_write() -> dict:
     return {}
 
 @_locked
+def update_config_values(updates: dict, *, remove: tuple[str, ...] = ()) -> None:
+    """Atomically update only specified keys; shared by internal service adapters."""
+    data = _read_for_write()
+    for key in remove:
+        data.pop(key, None)
+    data.update(updates)
+    _write_config(data)
+
+
+@_locked
 def save_api_keys(gemini_api_key: str) -> None:
     ensure_config_dir()
 
@@ -568,6 +578,15 @@ def save_provider_mode(mode: str) -> None:
 def save_provider_config(provider_id: str, values: dict) -> None:
     """Merge settings for one provider. Only the given keys are touched, so the
     panel can save one field without reading and rewriting the rest."""
+    if provider_id == "kokoro_tts" and values:
+        from core.settings_service import update_settings
+        personality = {}
+        if "voice" in values:
+            personality["kokoro_voice"] = values["voice"]
+        if "speed" in values:
+            personality["tts_speed"] = values["speed"]
+        if personality:
+            update_settings(personality, strict=True)
     p = get_providers()
     creds = p.get("creds")
     if not isinstance(creds, dict):

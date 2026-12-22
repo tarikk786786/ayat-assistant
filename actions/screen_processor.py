@@ -58,9 +58,8 @@ def _load_config() -> dict:
 
 def _save_config_key(key: str, value) -> None:
     try:
-        cfg = _load_config()
-        cfg[key] = value
-        _CONFIG_PATH.write_text(json.dumps(cfg, indent=4), encoding="utf-8")
+        from memory.config_manager import update_config_values
+        update_config_values({key: value})
     except Exception as e:
         print(f"[Vision] ⚠️  Could not save config key '{key}': {e}")
 
@@ -90,6 +89,9 @@ def _compress(img_bytes: bytes, source_format: str = "PNG") -> tuple[bytes, str]
 
 
 def _capture_screen() -> tuple[bytes, str]:
+    from core.security_hub import is_permitted
+    if not is_permitted("screen_capture_enabled"):
+        raise PermissionError("Screen capture is disabled in AYAT permissions.")
 
     if not _MSS:
         raise RuntimeError("mss is not installed. Run: pip install mss")
@@ -156,6 +158,9 @@ def _get_camera_index() -> int:
 
 
 def _capture_camera() -> tuple[bytes, str]:
+    from core.security_hub import is_permitted
+    if not is_permitted("camera_enabled"):
+        raise PermissionError("Camera access is disabled in AYAT permissions.")
     if not _CV2:
         raise RuntimeError("OpenCV (cv2) is not installed. Run: pip install opencv-python")
 
@@ -163,14 +168,14 @@ def _capture_camera() -> tuple[bytes, str]:
     backend = _cv2_backend()
     cap     = cv2.VideoCapture(index, backend)
 
-    if not cap.isOpened():
-        raise RuntimeError(f"Camera index {index} could not be opened.")
-
-    for _ in range(10):
-        cap.read()
-
-    ret, frame = cap.read()
-    cap.release()
+    try:
+        if not cap.isOpened():
+            raise RuntimeError(f"Camera index {index} could not be opened.")
+        for _ in range(10):
+            cap.read()
+        ret, frame = cap.read()
+    finally:
+        cap.release()
 
     if not ret or frame is None:
         raise RuntimeError("Camera returned no frame.")

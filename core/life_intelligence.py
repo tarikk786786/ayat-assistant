@@ -15,7 +15,9 @@ from pathlib import Path
 import sqlite3
 from typing import Any
 
-STATE_DB = Path(__file__).resolve().parent.parent / "memory" / "life_context.db"
+from core.paths import data
+
+STATE_DB = data("memory", "life_context.db")
 # Closed, transient vocabulary: no raw speech, biometrics, message text or tokens.
 EVENTS = {
     "woke_up": 180, "going_to_sleep": 720, "busy": 120, "available": 120,

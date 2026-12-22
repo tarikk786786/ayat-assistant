@@ -118,10 +118,24 @@ def request(key: str, title: str, detail: str, run: Callable[[], str],
         return (f"I cannot confirm '{title}' right now because the interface is "
                 f"not available, so I have not done it.")
 
+    from core.security_hub import tool_execution_blocked
+    if tool_execution_blocked():
+        _call(on_cancel)
+        return "Emergency stop active. Nothing was done."
     with _lock:
-        _pending = _Pending(key=key, title=title, detail=detail,
-                            run=run, at=time.monotonic(),
-                            report=report, on_cancel=on_cancel)
+        old = _pending
+        if old is not None and time.monotonic() - old.at <= TIMEOUT_SECONDS:
+            busy = True
+        else:
+            busy = False
+            _pending = _Pending(key=key, title=title, detail=detail,
+                                run=run, at=time.monotonic(),
+                                report=report, on_cancel=on_cancel)
+    if busy:
+        _call(on_cancel)
+        return "Another confirmation is pending. Resolve it first; this action was not performed."
+    if old is not None:
+        _call(old.on_cancel)
 
     try:
         _show_cb(title, detail)
@@ -170,6 +184,11 @@ def resolve(accepted: bool) -> None:
         return
 
     def _worker():
+        from core.security_hub import tool_execution_blocked
+        if tool_execution_blocked():
+            _log("SYS: Action blocked by emergency stop.")
+            _call(p.on_cancel)
+            return
         try:
             result = p.run() or "Done."
             _log(f"SYS: Confirmed — {p.title}. {result}")

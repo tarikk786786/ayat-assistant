@@ -20,7 +20,9 @@ from typing import Any
 from core.security_hub import audit_event, is_emergency_stopped, is_permitted
 from memory.config_manager import load_api_keys
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+from core.paths import data_dir
+
+BASE_DIR = data_dir()
 DEVICES_FILE = BASE_DIR / "memory" / "paired_devices.json"
 _lock = threading.RLock()
 _recent_decisions: dict[str, float] = {}
