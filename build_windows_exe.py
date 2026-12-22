@@ -7,6 +7,8 @@ excluding dev/test tools and never bundling user secrets or personal memories.
 from __future__ import annotations
 
 import os
+import importlib.util
+import json
 import shutil
 import tempfile
 import subprocess
@@ -14,7 +16,17 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-PYINSTALLER = Path(os.environ.get("AYAT_PYINSTALLER") or (ROOT / "evaluation" / ".venv" / "Scripts" / "pyinstaller.exe"))
+def _pyinstaller_command() -> list[str]:
+    override = os.environ.get("AYAT_PYINSTALLER")
+    if override:
+        exe = Path(override)
+        return [str(exe)] if exe.is_file() else []
+    # Use the invoking environment, not an Antigravity-specific absolute path.
+    if importlib.util.find_spec("PyInstaller") is not None:
+        return [sys.executable, "-m", "PyInstaller"]
+    legacy = ROOT / "evaluation" / ".venv" / "Scripts" / "pyinstaller.exe"
+    return [str(legacy)] if legacy.is_file() else []
+
 def _detect_base_site() -> Path | None:
     env_site = os.environ.get("AYAT_BUILD_SITE")
     if env_site and Path(env_site).exists():
@@ -65,12 +77,14 @@ HIDDEN_IMPORTS = [
     "core.call_manager",
     "core.multi_brain",
     "core.continuous_discovery",
+    "providers.tts_kokoro",
 ]
 
 
 def main() -> int:
-    if not PYINSTALLER.exists():
-        print(f"PyInstaller not found at {PYINSTALLER}")
+    installer = _pyinstaller_command()
+    if not installer:
+        print("PyInstaller not found in this environment. Install it in the build venv.")
         return 1
 
     dist_dir = ROOT / "dist"
@@ -80,7 +94,7 @@ def main() -> int:
     dist_dir.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix="ayat-candidate-", dir=dist_dir))
     cmd = [
-        str(PYINSTALLER),
+        *installer,
         "--noconfirm",
         "--clean",
         "--onedir",
@@ -109,12 +123,16 @@ def main() -> int:
         cmd.extend(["--exclude-module", mod])
     for mod in HIDDEN_IMPORTS:
         cmd.extend(["--hidden-import", mod])
+    # Retain installed optional lightweight voices/connectors; do not install
+    # models or packages implicitly during a build.
+    for mod in ("miniaudio", "edge_tts", "mcp"):
+        if importlib.util.find_spec(mod) is not None:
+            cmd.extend(["--hidden-import", mod])
 
     cmd.extend(["--add-data", f"{ROOT / 'main.py'};."])
     cmd.append(str(ROOT / "main.py"))
 
     print("Building AYAT.exe...")
-    import os
     env = os.environ.copy()
     if BASE_SITE is not None and BASE_SITE.exists():
         env["PYTHONPATH"] = f"{ROOT}{os.pathsep}{BASE_SITE}"
@@ -150,6 +168,8 @@ def main() -> int:
     exe_path = out_app / "AYAT.exe"
     total_bytes = sum(p.stat().st_size for p in out_app.rglob("*") if p.is_file())
     print(f"BUILD_OK: {exe_path} (launcher {exe_path.stat().st_size / 1048576:.2f} MB, total installed tree {total_bytes / 1048576:.2f} MB)")
+    print("BUILD_RESULT_JSON=" + json.dumps({"path": str(exe_path), "launcher_bytes": exe_path.stat().st_size,
+                                            "installed_bytes": total_bytes}))
     return 0
 
 

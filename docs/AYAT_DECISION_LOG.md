@@ -14,3 +14,6 @@ Keep one authoritative runtime. Add only deterministic latest-turn classificatio
 
 ### 2026-12-22 — Native six-workspace dashboard
 Preserve MainWindow, JarvisUI, backend signals, existing QPainter reactor/face choices, and the lazy 18-section Hub. Make primary navigation explicit, offer a TV focus layout with conversation still visible, prioritize controls at compact sizes, report permission/runtime state honestly, and suspend hidden animation. No new UI framework, image assets, service, or changes to protected controller files. UI tests run offscreen on Windows CI; physical display behavior remains unverified.
+
+### 2026-12-22 — Native acceptance evidence and clean portable build gate
+Use existing Windows CI for offline screenshot/layout regression and a bounded 180-switch soak. Capture real native widgets, not a mockup. Do not use the user's accounts or pretend physical equipment was available. Portable candidate checks are explicit and require a clean separate Windows checkout so the installed project and settings cannot be replaced. Avoid a large recurring hosted package job on the private repository because free CI allowance is unverified.
