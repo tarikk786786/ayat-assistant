@@ -28,11 +28,15 @@ def get_account_statuses() -> list[dict[str, Any]]:
     for p in PROVIDERS:
         val = str(cfg.get(p["key"]) or "").strip()
         configured = len(val) > 8
+        business_id = str(cfg.get("whatsapp_business_account_id") or "").strip()
+        status = "configured_unverified" if configured else "not_configured"
+        if configured and p["id"] == "whatsapp_biz" and not (business_id.isascii() and business_id.isdigit() and len(business_id) <= 32):
+            status = "missing_configuration"
         out.append({
             "id": p["id"],
             "label": p["label"],
             "key_name": p["key"],
-            "status": "configured_unverified" if configured else "not_configured",
+            "status": status,
             "note": p["note"],
         })
     return out

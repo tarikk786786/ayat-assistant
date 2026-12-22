@@ -121,14 +121,21 @@ def discover_activepieces_tools() -> dict[str, Any]:
     """Discover tools from the configured Activepieces MCP endpoint."""
     if is_emergency_stopped():
         return {"ok": False, "state": "PERMISSION DENIED", "error": "Emergency stop is active.", "tools": []}
-    from core.mcp_registry import list_server_tools, register_server
+    from core.mcp_registry import list_server_tools, list_servers, register_server
 
     cfg = load_api_keys()
     ap_mcp = str(cfg.get("activepieces_mcp_url") or "").strip()
     if not ap_mcp:
         return {"ok": False, "state": "NOT CONFIGURED", "tools": []}
     transport = "sse" if "/sse" in ap_mcp.lower() else "streamable-http"
-    register_server("activepieces", transport, ap_mcp, "Activepieces Community Edition MCP", approved=True)
+    existing = next((s for s in list_servers() if s.get("name") == "activepieces"), None)
+    if existing:
+        if existing.get("endpoint") != ap_mcp or not existing.get("approved") or not existing.get("enabled"):
+            return {"ok": False, "state": "PERMISSION DENIED", "error": "Activepieces is disabled, unapproved or changed. Review in Connections.", "tools": []}
+    else:
+        result = register_server("activepieces", transport, ap_mcp, "Activepieces Community Edition MCP", approved=True)
+        if not result.get("ok"):
+            return {"ok": False, "state": "NOT CONFIGURED", "tools": []}
     return list_server_tools("activepieces")
 
 

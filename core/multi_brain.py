@@ -154,6 +154,14 @@ def _get_keys(provider_id: str) -> list[str]:
     _load_dotenv_once()
     meta = PROVIDERS.get(provider_id) or {}
     keys: list[str] = []
+    if provider_id not in ("gemini", "ollama") and meta:
+        try:
+            from memory.config_manager import load_api_keys
+            local_key = str(load_api_keys().get("provider_" + provider_id + "_api_key") or "").strip()
+            if len(local_key) > 8:
+                keys.append(local_key)
+        except Exception:
+            pass
     for env_name in meta.get("env_keys", ()):
         raw = os.environ.get(env_name, "").strip()
         if raw:
@@ -241,7 +249,7 @@ def discover_provider_models(provider_id: str, timeout: float = 6.0) -> dict[str
 
     key = _next_key(provider_id)
     if provider_id != "ollama" and not key:
-        return {"ok": False, "configured": False, "error": f"{meta['label']} key not set in environment."}
+        return {"ok": False, "configured": False, "error": f"{meta['label']} key not configured."}
 
     url = meta.get("tags_url") if provider_id == "ollama" else f"{meta['base_url']}/models"
     headers = {"Authorization": f"Bearer {key}"} if key else {}

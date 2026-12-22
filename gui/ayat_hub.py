@@ -858,34 +858,8 @@ class AyatControlCenter(QWidget):
             return p
 
         def _t10():
-            # 11. Connected Accounts
-            p, l = self._page("Connected Accounts (Token Management)")
-            from core.accounts_hub import PROVIDERS, get_account_statuses, revoke_account_token, set_account_token, set_whatsapp_business_account_id
-            prov_box = QComboBox()
-            for provider in PROVIDERS: prov_box.addItem(provider["label"], provider)
-            waba_in = self._inp("WhatsApp Business account ID (not a phone number)")
-            tok_in = self._inp("Paste token/API key (stored locally, never shown)..."); tok_in.setEchoMode(QLineEdit.EchoMode.Password)
-            o11 = self._out()
-            def _a_ref(): self._display(o11, get_account_statuses())
-            def _a_save():
-                value = tok_in.text().strip()
-                if not value:
-                    self._display(o11, "Enter a credential. Use Revoke to remove one."); return
-                res = set_account_token(prov_box.currentData()["key"], value)
-                if res.get("ok"):
-                    tok_in.clear()
-                self._display(o11, {"result": res, "accounts": get_account_statuses()})
-            def _a_rev():
-                if self._confirm("Revoke credential", "Remove the selected stored account credential?"):
-                    self._display(o11, {"result": revoke_account_token(prov_box.currentData()["key"]), "accounts": get_account_statuses()})
-            def _a_verify():
-                pid = prov_box.currentData()["id"]
-                self._run_async(o11, lambda: __import__("core.accounts_hub", fromlist=["x"]).verify_account_connection(pid), f"Verifying live auth for {pid}...")
-            l.addLayout(self._row(prov_box, tok_in))
-            l.addLayout(self._row(waba_in, self._btn("SAVE BUSINESS ID", lambda: self._display(o11, set_whatsapp_business_account_id(waba_in.text())))))
-            l.addLayout(self._row(self._btn("SAVE TOKEN", _a_save), self._btn("REVOKE TOKEN", _a_rev), self._btn("VERIFY LIVE AUTH", _a_verify), self._btn("REFRESH", _a_ref)))
-            l.addWidget(o11, 1); self._tab_loaders[10] = _a_ref
-
+            from gui.connection_panels import build_accounts
+            p, self._tab_loaders[10] = build_accounts(self)
             return p
 
         def _t11():
@@ -1096,46 +1070,8 @@ class AyatControlCenter(QWidget):
             return p
 
         def _t13():
-            # 14. Tools, MCP & Worldwide API Hub
-            p, l = self._page("Tools, MCP & Worldwide API Hub")
-            m_name = self._inp("MCP Name or API search query..."); m_ep = self._inp("MCP command or URL")
-            transport = QComboBox(); transport.addItems(["stdio", "streamable-http", "sse"])
-            o14 = self._out()
-            def _m_ref2():
-                q = m_name.text().strip()
-                self._run_async(o14, lambda: {"sdk_installed": __import__("core.mcp_registry", fromlist=["x"]).sdk_available(), "mcp_servers": __import__("core.mcp_registry", fromlist=["x"]).list_servers(), "top_apis": __import__("core.api_hub", fromlist=["x"]).search_apis(q, limit=8)}, "Querying API Hub & MCP registry...")
-            def _m_add2():
-                from core.mcp_registry import register_server
-                name, endpoint, kind = m_name.text().strip(), m_ep.text().strip(), transport.currentText()
-                if not name or not endpoint:
-                    self._display(o14, "Enter a server name and endpoint."); return
-                if self._confirm("Trust MCP server?", "Only approve a server you trust. MCP tools can access your data or execute commands. Register and enable this server?"):
-                    self._display(o14, register_server(name, kind, endpoint, approved=True))
-            def _m_hc():
-                nm = m_name.text().strip()
-                self._run_async(o14, lambda: __import__("core.mcp_registry", fromlist=["x"]).health_check_server(nm), f"Checking MCP server '{nm}'...")
-            def _m_del():
-                from core.mcp_registry import remove_server
-                if self._confirm("Remove MCP", "Remove the selected server from the registry?"):
-                    self._display(o14, remove_server(m_name.text().strip()))
-            def _api_sync():
-                self._run_async(o14, lambda: __import__("core.api_hub", fromlist=["x"]).sync_worldwide_apis(force=True), "Syncing worldwide public API catalog...")
-            l.addLayout(self._row(m_name, m_ep, QLabel("MCP transport:"), transport))
-            l.addLayout(self._row(
-                self._btn("REGISTER MCP", _m_add2),
-                self._btn("HEALTH CHECK", _m_hc),
-                self._btn("MCP TOOLS", lambda: self._run_async(o14, lambda value=m_name.text().strip() or "activepieces": __import__("core.mcp_registry", fromlist=["x"]).list_server_tools(value), "Discovering MCP tools...")),
-                self._btn("REMOVE MCP", _m_del),
-                self._btn("ACTIVEPIECES", lambda: self._run_async(o14, lambda: __import__("core.activepieces_gateway", fromlist=["x"]).get_gateway_status(), "Checking Activepieces CE Gateway...")),
-                self._btn("DISCOVER AP", lambda: self._run_async(o14, lambda: __import__("core.activepieces_gateway", fromlist=["x"]).discover_activepieces_tools(), "Discovering Activepieces MCP tools...")),
-                self._btn("AP COMPOSE", lambda: self._display(o14, __import__("core.activepieces_gateway", fromlist=["x"]).generate_activepieces_docker_compose())),
-                self._btn("SYNC WORLD APIS", _api_sync),
-                self._btn("MY GITHUB", lambda: self._run_async(o14, lambda: __import__("core.dev_integrations", fromlist=["x"]).github_user_repos(), "Fetching GitHub repositories...")),
-                self._btn("MY VERCEL", lambda: self._run_async(o14, lambda: __import__("core.dev_integrations", fromlist=["x"]).vercel_list_projects(), "Fetching Vercel projects...")),
-                self._btn("SEARCH", _m_ref2),
-            ))
-            l.addWidget(o14, 1); self._tab_loaders[13] = _m_ref2
-
+            from gui.connection_panels import build_tools
+            p, self._tab_loaders[13] = build_tools(self)
             return p
 
         def _t14():

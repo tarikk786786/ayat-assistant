@@ -48,12 +48,35 @@ def list_servers() -> list[dict[str, Any]]:
     return list(_load().get("servers") or [])
 
 
+def _credential_key(name: str) -> str:
+    import hashlib
+    return "mcp_token_" + hashlib.sha256(name.encode()).hexdigest()
+
+
+def set_server_approved(name: str, approved: bool) -> dict[str, Any]:
+    """Explicit owner trust decision; approval does not execute the server."""
+    from core.security_hub import tool_execution_blocked
+    if approved and tool_execution_blocked():
+        return {"ok": False, "error": "Emergency stop active."}
+    with _lock:
+        data = _load()
+        for server in data.get("servers", []):
+            if server.get("name") == name:
+                server["approved"] = bool(approved)
+                server["enabled"] = bool(approved)
+                _save(data)
+                audit_event("mcp_approval", {"name": name, "approved": bool(approved)})
+                return {"ok": True, "name": name, "approved": bool(approved)}
+    return {"ok": False, "error": "Server not found."}
+
+
 def register_server(
     name: str,
     transport: str,
     endpoint: str,
     description: str = "",
     approved: bool = False,
+    *, bearer_token: str | None = None,
 ) -> dict[str, Any]:
     name = name.strip()
     if not name or not endpoint.strip():
@@ -61,8 +84,21 @@ def register_server(
     if transport not in ("stdio", "sse", "streamable-http"):
         return {"ok": False, "error": f"Unsupported MCP transport: {transport}"}
 
+    if bearer_token and transport == "stdio":
+        return {"ok": False, "error": "Bearer credentials are only for remote MCP."}
+    if transport != "stdio":
+        from core.connection_settings import valid_endpoint
+        if not valid_endpoint(endpoint.strip(), "http"):
+            return {"ok": False, "error": "Use HTTPS or a loopback MCP URL."}
     with _lock:
         data = _load()
+        previous = next((s for s in data.get("servers", []) if s.get("name") == name), None)
+        from memory.config_manager import update_config_values
+        key = _credential_key(name)
+        changed = previous is None or previous.get("endpoint") != endpoint.strip() or previous.get("transport") != transport
+        if bearer_token is not None or (previous is not None and changed):
+            token = str(bearer_token or "").strip()
+            update_config_values({key: token} if token else {}, remove=() if token else (key,))
         servers = [s for s in (data.get("servers") or []) if s.get("name") != name]
         entry = {
             "name": name,
@@ -119,6 +155,9 @@ def remove_server(name: str) -> dict[str, Any]:
         if len(data["servers"]) == before:
             return {"ok": False, "error": f"Server '{name}' not found."}
         _save(data)
+        from memory.config_manager import load_api_keys, update_config_values
+        if _credential_key(name) in load_api_keys():
+            update_config_values({}, remove=(_credential_key(name),))
     audit_event("mcp_remove", {"name": name})
     return {"ok": True}
 
@@ -286,6 +325,11 @@ def _remote_headers_for_server(srv: dict[str, Any] | None) -> dict[str, str]:
         for k, v in srv["headers"].items():
             if k and v is not None:
                 headers[str(k)] = str(v)
+    if "Authorization" not in headers:
+        from memory.config_manager import load_api_keys
+        token = str(load_api_keys().get(_credential_key(str(srv.get("name") or ""))) or "").strip()
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
     if srv.get("name") == "activepieces" and "Authorization" not in headers:
         try:
             from memory.config_manager import load_api_keys

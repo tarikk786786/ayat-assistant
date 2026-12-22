@@ -20,3 +20,6 @@ Use existing Windows CI for offline screenshot/layout regression and a bounded 1
 
 ### 2026-12-22 — Human-style virtual connector journeys
 Use disposable test accounts and mocked network replies for all provider contracts, actual local MCP JSON-RPC, the existing approval worker, real temporary SQLite/config persistence and native Qt controls in CI. Read-only authentication probes never prove send privileges; account linking still requires the user's credentials/grants. Stop unsafe blind message typing rather than pretend delivery. Require explicit approval for external gateway execution and bind successful idempotency keys to their payload. No new dependencies, models or framework.
+
+### 2026-12-22 — Native owner connection management
+Keep all connection controls in the existing native Hub, with external browser only for official setup/consent or manual personal WhatsApp linking. Use locally configured access tokens and existing services rather than a second agent or unofficial WhatsApp session. Read-only OAuth uses PKCE and a bounded loopback with state validation; no refresh token storage. Staged MCP servers require explicit trust, and remote tokens are scoped to registry entries in existing local config. Do not imply credentials are encrypted, automatic refresh, delivery, authenticated remote access or live Windows success.
