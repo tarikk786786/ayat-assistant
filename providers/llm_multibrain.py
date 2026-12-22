@@ -22,16 +22,20 @@ class MultiBrainLLM:
         self.caps = dict(DEFAULT_CAPS)
 
     def _classify_task(self, text: str) -> str:
-        if self.task != "auto":
-            return self.task
-        tl = text.lower()
-        if any(k in tl for k in ("code", "python", "bug", "function", "refactor", "git", "sql")):
-            return "coding"
-        if any(k in tl for k in ("why", "analyze", "compare", "plan", "architecture", "reason")):
-            return "reasoning"
-        if any(k in tl for k in ("image", "screenshot", "photo", "camera", "look at")):
-            return "vision"
-        return "general"
+        from core.adaptive_intelligence import plan_turn
+        return plan_turn(text, requested=self.task).task
+
+    @staticmethod
+    def _latest_user_text(messages: list[dict]) -> str:
+        for message in reversed(messages or []):
+            if message.get("role", "user") != "user":
+                continue
+            content = message.get("content", "")
+            if isinstance(content, list):
+                return " ".join(str(p.get("text") or "") for p in content
+                                if isinstance(p, dict) and p.get("type") == "text")
+            return str(content or "")
+        return ""
 
     def _extract_prompt(self, messages: list[dict]) -> tuple[str, str, list[dict]]:
         sys_parts: list[str] = []
@@ -73,7 +77,10 @@ class MultiBrainLLM:
         from core.multi_brain import chat_with_fallback
 
         prompt, system_prompt, images = self._extract_prompt(messages)
-        task_kind = "vision" if images else self._classify_task(prompt)
+        from core.adaptive_intelligence import plan_turn
+        policy = plan_turn(self._latest_user_text(messages), has_images=bool(images),
+                           requested=self.task)
+        task_kind = policy.task
         tool_note = ""
         if tools:
             names = [t.get("name", "") for t in tools if isinstance(t, dict) and t.get("name")]
@@ -81,7 +88,10 @@ class MultiBrainLLM:
                 tool_note = (
                     "\n\nAvailable tools (if you need to invoke one, respond ONLY with JSON "
                     '{"tool_call": {"name": "<name>", "args": {...}}}): '
-                    + ", ".join(names[:25])
+                    + _json.dumps([{"name": t["name"], "description": t.get("description", ""),
+                                    "parameters": t.get("parameters", {})}
+                                   for t in tools if isinstance(t, dict) and t.get("name")],
+                                  ensure_ascii=False)
                 )
         full_prompt = f"{system_prompt}{tool_note}\n\n{prompt}".strip() if (system_prompt or tool_note) else prompt
         preferred = "ollama" if self.prefer_local else None
@@ -91,6 +101,9 @@ class MultiBrainLLM:
             preferred=preferred,
             timeout=timeout or 20.0,
             images=images or None,
+            use_cache=False,
+            max_attempts=policy.attempts,
+            total_deadline_s=min(policy.deadline, timeout) if timeout is not None else policy.deadline,
         )
         if not res.get("ok"):
             raise RuntimeError(res.get("error") or "All MultiBrain providers failed")

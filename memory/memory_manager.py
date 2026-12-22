@@ -1,5 +1,6 @@
 import json
 import re
+import unicodedata
 from datetime import datetime
 from threading import Lock
 from pathlib import Path
@@ -326,23 +327,35 @@ def format_memory_for_prompt(memory: dict | None) -> str:
 
 # ── Recall ────────────────────────────────────────────────────────────────────
 
+_RECALL_STOP_WORDS = frozenset(
+    "the a an is are was what who when where how do does did you your my me "
+    "about tell remember know please ki ka ke hai hain mera meri mere mujhe "
+    "kya batao mein ko क्या कौन मेरा मेरी मेरे मुझे है हैं का की के में "
+    "بتاؤ کیا کون میرا میری میرے مجھے ہے ہیں کا کی کے میں".split()
+)
+
+
+def _recall_words(text: str) -> list[str]:
+    # Keep combining marks (essential for Devanagari and Urdu) attached.
+    cleaned = "".join(c if c.isalnum() or unicodedata.category(c).startswith("M")
+                      else " " for c in unicodedata.normalize("NFKC", text).casefold())
+    return cleaned.split()
+
+
 def _score(query_words: list[str], cat: str, key: str, value: str) -> int:
-    """Cheap lexical relevance. No embeddings, no network, no model call - this
-    runs in well under a millisecond, which is the entire point: recall must
-    cost one model round trip, never two."""
-    hay_key = _pretty(key).lower()
-    hay_val = value.lower()
-    score   = 0
-    for w in query_words:
-        if not w:
-            continue
-        if w == hay_key:
+    """Exact words outrank weak substrings; a shared category alone is weak."""
+    keys = set(_recall_words(key))
+    vals = set(_recall_words(value))
+    cats = set(_recall_words(cat))
+    score = 0
+    for word in set(query_words):
+        if word in keys:
             score += 10
-        elif w in hay_key:
-            score += 6
-        if w in hay_val:
-            score += 3
-        if w in cat:
+        elif len(word) >= 3 and any(k.startswith(word) for k in keys):
+            score += 4
+        if word in vals:
+            score += 5
+        if word in cats:
             score += 1
     return score
 
@@ -353,7 +366,9 @@ def search_memory(query: str, limit: int = 8) -> str:
     An empty query is treated as "show me everything you know", capped - the
     model asks that when the user says "what do you remember about me?"."""
     memory = load_memory()
-    words  = [w for w in re.split(r"[^\w]+", (query or "").lower()) if len(w) > 1]
+    words = [w for w in _recall_words(query or "") if w not in _RECALL_STOP_WORDS]
+    if query and query.strip() and not words:
+        return "Please name the person, preference or topic you want me to recall."
 
     rows: list[tuple[int, str, str, str]] = []
     for cat, items in memory.items():
