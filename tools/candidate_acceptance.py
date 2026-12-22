@@ -69,14 +69,14 @@ def smoke_window(exe: Path, timeout: float = 40) -> dict:
         while time.monotonic() < deadline and process.poll() is None:
             found = []
             @callback_type
-            def enum(handle, _):
+            def enum(handle, _, _found=found):
                 pid = wintypes.DWORD()
                 u.GetWindowThreadProcessId(handle, ctypes.byref(pid))
                 if pid.value == process.pid and u.IsWindowVisible(handle):
                     buf = ctypes.create_unicode_buffer(256)
                     u.GetWindowTextW(handle, buf, len(buf))
                     if "AYAT" in buf.value.upper():
-                        found.append((handle, buf.value))
+                        _found.append((handle, buf.value))
                 return True
             u.EnumWindows(enum, 0)
             if found:
