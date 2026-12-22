@@ -1040,12 +1040,14 @@ class HudCanvas(QWidget):
             self._paint_core_classic(p, cx, band_t + band_h / 2.0, r, W, band_h)
 
         # state line
-        if self.muted:
-            txt, col = "MUTED", qcol(C.MUTED_C)
+        if self.state in ("STOPPED", "MIC BLOCKED"):
+            txt, col = self.state, qcol(C.MUTED_C)
         elif self.speaking:
             txt, col = "SPEAKING", qcol(C.AMB if self.hud_style == "deck" else C.ACC)
         elif self.state in ("THINKING", "PROCESSING"):
             txt, col = self.state, qcol(C.ACC2)
+        elif self.muted:
+            txt, col = "MUTED", qcol(C.MUTED_C)
         elif self.state == "LISTENING":
             txt, col = "LISTENING", qcol(C.GREEN)
         else:

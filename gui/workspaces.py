@@ -32,6 +32,15 @@ def microphone_status(state: str, muted: bool, permissions: dict) -> tuple[str, 
     return "MIC ALLOWED", "PRI"
 
 
+def display_state(runtime: str, mic: str) -> str:
+    """Present the runtime state consistently on both header and core."""
+    if mic == "STOPPED":
+        return "STOPPED"
+    if runtime == "LISTENING" and mic in ("MIC BLOCKED", "MIC MUTED"):
+        return "MUTED" if mic == "MIC MUTED" else "MIC BLOCKED"
+    return runtime
+
+
 def side_columns(width: int, height: int, focus: bool) -> tuple[int, int, bool]:
     """Keep the central HUD legible, including small display / TV mode."""
     compact = width < 1080 or height < 720

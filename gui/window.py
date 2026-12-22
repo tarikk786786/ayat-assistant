@@ -90,7 +90,7 @@ from PyQt6.QtWidgets import QGridLayout
 
 from gui.style import DISPLAY_CSS, btn_css, hud_font, px_font, scroll_css
 from gui.look import LOOK, AppearanceOverlay, Dock, DockButton, HudRoot, connector
-from gui.workspaces import WORKSPACES, microphone_status, side_columns
+from gui.workspaces import WORKSPACES, display_state, microphone_status, side_columns
 from gui.overlays import _framed as _hud_framed
 _hud_framed(AppearanceOverlay)
 from gui.widgets import (AppTiles, ArcLogo, CommandFrame, DataRow, HeaderBar,
@@ -1438,8 +1438,11 @@ class MainWindow(QMainWindow):
             if self._mic_status_lbl.text() != label:
                 self._mic_status_lbl.setText(label)
                 self._mic_status_lbl.setStyleSheet(f"color: {getattr(C, colour)}; background: transparent;")
+        state = display_state(self._runtime_state, label)
+        if hasattr(self, "hud"):
+            self.hud.state = state
+            self.hud.speaking = state == "SPEAKING"
         if hasattr(self, "_state_chip"):
-            state = "STOPPED" if label == "STOPPED" else ("MUTED" if self._muted else self._runtime_state)
             self._state_chip.set_state(state)
         if hasattr(self, "_status_strip"):
             self._status_strip.set_items([
@@ -3439,8 +3442,6 @@ class MainWindow(QMainWindow):
 
     def _apply_state(self, state: str):
         self._runtime_state = str(state or "UNKNOWN").upper()
-        self.hud.state = self._runtime_state
-        self.hud.speaking = self._runtime_state == "SPEAKING"
         self._refresh_status_strip()
 
     def _check_config(self) -> bool:

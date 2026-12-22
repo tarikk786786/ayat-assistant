@@ -4,7 +4,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from gui.workspaces import WORKSPACES, microphone_status, section_matches, side_columns
+from gui.workspaces import WORKSPACES, display_state, microphone_status, section_matches, side_columns
 
 
 class WorkspacePolicyTests(unittest.TestCase):
@@ -28,6 +28,12 @@ class WorkspacePolicyTests(unittest.TestCase):
         ]:
             with self.subTest(state=state, permissions=permissions, muted=muted):
                 self.assertEqual(microphone_status(state, muted, permissions)[0], expected)
+
+    def test_core_and_header_share_display_state(self):
+        self.assertEqual(display_state("SPEAKING", "MIC MUTED"), "SPEAKING")
+        self.assertEqual(display_state("LISTENING", "MIC BLOCKED"), "MIC BLOCKED")
+        self.assertEqual(display_state("LISTENING", "MIC MUTED"), "MUTED")
+        self.assertEqual(display_state("SPEAKING", "STOPPED"), "STOPPED")
 
     def test_compact_and_tv_layout_policy(self):
         for w, h in [(820, 580), (980, 700), (1920, 1080), (3840, 2160)]:
@@ -107,6 +113,8 @@ class NativeWorkspaceQtTests(unittest.TestCase):
                 win._permission_snapshot = {"mic_enabled": True, "emergency_stop_active": True}
                 win._apply_state("LISTENING")
                 self.assertEqual(win._state_chip._state, "STOPPED")
+                self.assertEqual(win.hud.state, "STOPPED")
+                self.assertFalse(win.hud.speaking)
                 self.assertEqual(win._mic_status_lbl.text(), "STOPPED")
                 win._tv_btn.click()
                 self.app.processEvents()
