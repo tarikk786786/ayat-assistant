@@ -18,7 +18,7 @@
 |---|---|---|
 | Packaged `AYAT.exe` build & physical window launch | **PASS** | `BUILD_OK` (`29.00 MB` launcher / `460.18 MB` tree, `2m44s`); Win32 `EnumWindows` confirmed `AYAT — AYAT · MADE BY TARIK` (`1192×879`), zero exception dialogs, alive after 12s (`217.42 MB` RAM, `40` threads, `6.20%` CPU) |
 | Live desktop shortcut (`AYAT.lnk`) & runtime | **PASS** | Target points to `uv` `pythonw.exe` + `main.py`; PID `4272` settled at `154.42 MB` RAM / `49` threads; restarted cleanly as PID `19512` (`249.18 MB` RAM, `53` threads during 10s warm-up) |
-| Full automated diagnostics (`tools/ayat_doctor.py --mode full`) | **AUTOMATED PASS** | `ok: true`, `35.43s` (`pytest_rc: 0`, `upgrade_rc: 0`, `priority_rc: 0`, `ruff_rc: 0`); earlier baseline run: `100 passed, 2 skipped, 240 subtests passed` |
+| Full automated diagnostics (`tools/ayat_doctor.py --mode full`) | **AUTOMATED PASS** | `ok: true`, `10.35s` (down from `36.13s` after fixing emergency-stop recursion); `pytest_rc: 0`, `upgrade_rc: 0`, `priority_rc: 0`, `ruff_rc: 0`; `104 passed, 2 skipped, 240 subtests passed in 4.27s`, `REMAIN_TMP=0` |
 | Pronunciation normalization & HTTP keep-alive pool | **AUTOMATED PASS** | `tests/test_voice_and_perf.py`: `3 passed in 0.19s`; Groq `openai/gpt-oss-120b` cold `1264.7 ms` -> warm pooled `710.1 ms` (`43.8%` faster) |
 | Synthetic `EchoGuard` echo rejection & barge-in stop | **AUTOMATED PASS** | 50 synthetic tests: `echo_false_triggers=0`, `echo_median_ms=0.2255`, `echo_p95_ms=0.4534`, `stop_median_ms=0.0005`, `stop_p95_ms=0.0016` |
 | Live cloud AI providers (`truststore` TLS) | **PASS** | `gemini`, `groq`, `openrouter`, `deepseek`, `nvidia`, `huggingface`, `aimlapi` all returned `ok=True` |
@@ -57,7 +57,7 @@
   - Window: `hwnd=3344438`, class=`Qt6121QWindowIcon`, title=`AYAT — AYAT · MADE BY TARIK`, size=`(1192, 879)`, child dialog text=`[]`
   - Exception dialogs: **None**
   - Clean termination confirmed (`CLEANUP_DONE`).
-- **Note on non-blocking lint check:** Running `ruff check build_windows_exe.py` directly reported 2 pre-existing style warnings (`I001` import sort order, `PLW1510` `subprocess.run` without explicit `check=`). Runtime behavior is unaffected; `tools/ayat_doctor.py --mode full` reported `ruff_rc: 0` across its scoped lint set.
+- **Lint check (`build_windows_exe.py`):** Fixed both warnings (`I001` import sorting including moving `site`/`sysconfig` to top level, and `PLW1510` explicit `check=False`). `ruff check build_windows_exe.py` now exits `0` (`All checks passed!`). Note: the candidate `AYAT.exe` in `dist\ayat-candidate-of6u6vzq\AYAT` was built prior to the subsequent `core/security_hub.py` + `core/call_manager.py` emergency-stop recursion fix; rebuild `AYAT.exe` when packaging the next release.
 
 ---
 
@@ -112,11 +112,14 @@
 
 ---
 
-## 6. Hygiene & Follow-Up Observations
+## 6. Hygiene & Follow-Up Fixes Applied
 
-- **Atomic-write temp files:** `25` untracked `config/permissions-*.tmp` files were observed in the working tree (not staged or committed). Worth cleaning up stale temp files safely in a future maintenance pass and checking why permission atomic writes leave orphaned `.tmp` files on Windows (likely file lock/rename cleanup).
-- **PyInstaller deprecation warning:** Building via `evaluation\.venv\Scripts\pyinstaller.exe` with `uv` `site-packages` triggers PyInstaller's "Foreign Python environment" warning (becomes an error in PyInstaller 7.0). Long-term fix: create a clean single build venv matching production dependencies.
-- **Candidate build cleanup:** Older superseded candidate folders remain in `dist\` (`ayat-candidate-06uc2nwt`, `ayat-candidate-702wq0ux`, `ayat-candidate-xqh8xz80`, `ayat-candidate-z878q59z`). Keep `dist\ayat-candidate-of6u6vzq\AYAT` as the latest verified candidate build.
+- **P0 Emergency-Stop Mutual Infinite Recursion (`PASS` / Fixed):** Tracing orphaned `config/permissions-*.tmp` files uncovered a critical mutual recursion: `core/security_hub.py:trigger_emergency_stop()` called `CALL_MANAGER.emergency_stop()`, which called `trigger_emergency_stop("CallManager emergency stop")` back ~578 times per invocation (**2,892** `os.replace` writes in one `pytest` run) until hitting `RecursionError` (swallowed by `except Exception: pass`), skipping `IMPROVEMENT_CONTROLLER.emergency_stop()`, `confirm.resolve(False)`, `audit_event(...)`, and `CallManager._reset_to_idle(...)`, and leaking `.tmp` files under WinError 5 contention.
+  - **Fix:** Added thread-local re-entrancy guard `_estop_local` in `core/security_hub.py`, passed `_from_hub=True` into `CALL_MANAGER.emergency_stop()`, moved `trigger_emergency_stop()` outside `CallManager._lock` to prevent lock-order inversion, guarded `tmp.unlink` against `OSError` in `_save_perms()`, and added regression test `test_emergency_stop_non_recursive_and_no_tmp_leak` in `tests/test_audit_6_fixes.py`.
+  - **Verified Impact:** `pytest tests` dropped from `31.86s` -> **`4.27s`** (`104 passed, 2 skipped, 240 subtests passed`), `tools/ayat_doctor.py --mode full` dropped from `36.13s` -> **`10.35s`**, and `REMAIN_TMP_AFTER_DOCTOR=0`.
+- **Atomic-write temp files (`PASS` / Cleaned):** Deleted all `25` stale `config/permissions-*.tmp` files (plus `10` created during diagnostic runs); `config/permissions.json` verified valid (`13` boolean keys, `emergency_stop_active=False`).
+- **Candidate build cleanup (`PASS` / Cleaned):** Removed 4 superseded candidate folders from both `dist\` and `build\` (`ayat-candidate-06uc2nwt`, `ayat-candidate-702wq0ux`, `ayat-candidate-xqh8xz80`, `ayat-candidate-z878q59z`), freeing **1,280.74 MB**. Kept `dist\AYAT` and `dist\ayat-candidate-of6u6vzq\AYAT`.
+- **PyInstaller deprecation warning (noted):** Building via `evaluation\.venv\Scripts\pyinstaller.exe` with `uv` `site-packages` triggers PyInstaller's "Foreign Python environment" warning (becomes an error in PyInstaller 7.0). Long-term fix: create a clean single build venv matching production dependencies.
 
 ---
 

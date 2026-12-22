@@ -45,3 +45,34 @@ def test_p0_5_settings_strict_boolean_parsing(tmp_path):
 
     with patch.object(ss, "SETTINGS_FILE", cfg):
         assert ss.load_settings()["camera_enabled"] is False
+
+
+def test_emergency_stop_non_recursive_and_no_tmp_leak():
+    import core.security_hub as sh
+    from core.call_manager import CALL_MANAGER, CallState
+
+    tmp_dir = sh.PERMS_FILE.parent
+    before = set(tmp_dir.glob("permissions-*.tmp"))
+    calls = 0
+    orig_save = sh._save_perms
+
+    def counting_save(data):
+        nonlocal calls
+        calls += 1
+        return orig_save(data)
+
+    with patch.object(sh, "_save_perms", side_effect=counting_save):
+        sh.trigger_emergency_stop("regression_non_recursive")
+    try:
+        assert calls == 1, f"Expected 1 save, got {calls} (possible recursion)"
+        assert CALL_MANAGER._state == CallState.IDLE
+        after = set(tmp_dir.glob("permissions-*.tmp"))
+        assert not (after - before), f"Leaked tmp files: {sorted(p.name for p in after - before)}"
+        # Calling CallManager.emergency_stop() directly must also stay non-recursive
+        calls = 0
+        with patch.object(sh, "_save_perms", side_effect=counting_save):
+            res = CALL_MANAGER.emergency_stop()
+        assert res["ok"] is True
+        assert calls == 1
+    finally:
+        sh.reset_emergency_stop()

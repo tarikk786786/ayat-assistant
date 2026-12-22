@@ -6,13 +6,15 @@ excluding dev/test tools and never bundling user secrets or personal memories.
 """
 from __future__ import annotations
 
-import os
 import importlib.util
 import json
+import os
 import shutil
-import tempfile
+import site
 import subprocess
 import sys
+import sysconfig
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -35,8 +37,6 @@ def _detect_base_sites() -> list[Path]:
             p = Path(part.strip())
             if part.strip() and p.exists() and p not in sites:
                 sites.append(p)
-    import site
-    import sysconfig
     for cand in (sysconfig.get_path("purelib"), site.getusersitepackages()):
         if cand:
             p = Path(cand)
@@ -143,7 +143,7 @@ def main() -> int:
     env = os.environ.copy()
     if BASE_SITES:
         env["PYTHONPATH"] = os.pathsep.join([str(ROOT), *(str(s) for s in BASE_SITES)])
-    res = subprocess.run(cmd, cwd=str(ROOT), env=env)
+    res = subprocess.run(cmd, cwd=str(ROOT), env=env, check=False)
     if res.returncode != 0:
         return res.returncode
 

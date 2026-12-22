@@ -307,9 +307,10 @@ class CallManager:
                     return True
             return False
 
-    def emergency_stop(self) -> dict[str, Any]:
-        with self._lock:
+    def emergency_stop(self, *, _from_hub: bool = False) -> dict[str, Any]:
+        if not _from_hub:
             trigger_emergency_stop("CallManager emergency stop")
+        with self._lock:
             if self._state != CallState.IDLE:
                 self._record_history(CallState.ENDED, "Emergency stop")
             self._reset_to_idle(CallState.ENDED)

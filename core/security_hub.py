@@ -94,7 +94,10 @@ def _save_perms(data: dict[str, Any]) -> None:
                         raise
                     time.sleep(0.025)
         finally:
-            tmp.unlink(missing_ok=True)
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
         _perms_cache = None
         _perms_mtime = None
 
@@ -138,33 +141,42 @@ def is_permitted(key: str) -> bool:
     return bool(perms.get(key, False))
 
 
+_estop_local = threading.local()
+
+
 def trigger_emergency_stop(reason: str = "User triggered emergency stop") -> dict[str, Any]:
-    with _lock:
-        perms = _load_perms()
-        perms["emergency_stop_active"] = True
-        _save_perms(perms)
+    if getattr(_estop_local, "active", False):
+        return _load_perms()
+    _estop_local.active = True
     try:
-        from core.nearby_alerts import AWARENESS_MONITOR
-        AWARENESS_MONITOR.stop()
-    except Exception:
-        pass
-    try:
-        from core.call_manager import CALL_MANAGER
-        CALL_MANAGER.emergency_stop()
-    except Exception:
-        pass
-    try:
-        from core.improvement_controller import IMPROVEMENT_CONTROLLER
-        IMPROVEMENT_CONTROLLER.emergency_stop()
-    except Exception:
-        pass
-    try:
-        from core.confirm import resolve
-        resolve(False)
-    except Exception:
-        pass
-    audit_event("emergency_stop", {"reason": reason})
-    return perms
+        with _lock:
+            perms = _load_perms()
+            perms["emergency_stop_active"] = True
+            _save_perms(perms)
+        try:
+            from core.nearby_alerts import AWARENESS_MONITOR
+            AWARENESS_MONITOR.stop()
+        except Exception:
+            pass
+        try:
+            from core.call_manager import CALL_MANAGER
+            CALL_MANAGER.emergency_stop(_from_hub=True)
+        except Exception:
+            pass
+        try:
+            from core.improvement_controller import IMPROVEMENT_CONTROLLER
+            IMPROVEMENT_CONTROLLER.emergency_stop()
+        except Exception:
+            pass
+        try:
+            from core.confirm import resolve
+            resolve(False)
+        except Exception:
+            pass
+        audit_event("emergency_stop", {"reason": reason})
+        return perms
+    finally:
+        _estop_local.active = False
 
 
 def reset_emergency_stop() -> dict[str, Any]:
