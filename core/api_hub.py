@@ -15,8 +15,9 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterator, Optional
 
 from core.security_hub import audit_event, wrap_untrusted
 
@@ -48,10 +49,12 @@ SEED_APIS: tuple[dict[str, Any], ...] = (
 )
 
 
-def _conn() -> sqlite3.Connection:
+@contextmanager
+def _conn() -> Iterator[sqlite3.Connection]:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     c = sqlite3.connect(str(DB_PATH))
-    c.execute(
+    try:
+        c.execute(
         """CREATE TABLE IF NOT EXISTS apis (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL,
@@ -74,18 +77,24 @@ def _conn() -> sqlite3.Connection:
             notes TEXT DEFAULT ''
         )"""
     )
-    c.execute(
-        """CREATE VIRTUAL TABLE IF NOT EXISTS apis_fts USING fts5(
-            api_id UNINDEXED,
-            name,
-            category,
-            country,
-            language,
-            notes
-        )"""
-    )
-    c.commit()
-    return c
+        c.execute(
+            """CREATE VIRTUAL TABLE IF NOT EXISTS apis_fts USING fts5(
+                api_id UNINDEXED,
+                name,
+                category,
+                country,
+                language,
+                notes
+            )"""
+        )
+        c.commit()
+        yield c
+        c.commit()
+    except Exception:
+        c.rollback()
+        raise
+    finally:
+        c.close()
 
 
 def ensure_seeded() -> None:
