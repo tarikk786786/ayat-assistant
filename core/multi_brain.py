@@ -190,6 +190,22 @@ def _next_key(provider_id: str) -> str | None:
         return keys[idx]
 
 
+_orig_httpx_client = httpx.Client
+_shared_http_client: httpx.Client | None = None
+
+
+def _get_shared_http_client() -> httpx.Client:
+    """Thread-safe keep-alive connection pool to eliminate per-turn TLS handshake latency."""
+    global _shared_http_client
+    with _lock:
+        if _shared_http_client is None or _shared_http_client.is_closed:
+            _shared_http_client = _orig_httpx_client(
+                limits=httpx.Limits(max_connections=12, max_keepalive_connections=6),
+                timeout=20.0,
+            )
+        return _shared_http_client
+
+
 def _record_stat(provider_id: str, ok: bool, latency_ms: float, model: str = "") -> None:
     with _lock:
         data = {}
@@ -426,8 +442,16 @@ def chat_with_fallback(
                 "temperature": 0.6,
             }
             try:
-                with httpx.Client(timeout=rem_timeout) as client:
-                    r = client.post(f"{meta['base_url']}/chat/completions", headers=headers, json=payload)
+                if httpx.Client is _orig_httpx_client:
+                    r = _get_shared_http_client().post(
+                        f"{meta['base_url']}/chat/completions",
+                        headers=headers,
+                        json=payload,
+                        timeout=rem_timeout,
+                    )
+                else:
+                    with httpx.Client(timeout=rem_timeout) as client:
+                        r = client.post(f"{meta['base_url']}/chat/completions", headers=headers, json=payload)
                 dt = round((time.perf_counter() - t0) * 1000, 1)
                 if r.status_code == 429:
                     _cooldowns[pid] = time.monotonic() + 120.0

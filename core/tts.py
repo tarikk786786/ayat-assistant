@@ -228,10 +228,16 @@ _KOKORO_LANG_CODES = {
 KOKORO_INDIAN_VOICES = ("hf_alpha", "hf_beta", "hm_omega", "hm_psi")
 DEFAULT_KOKORO_VOICE = "hf_alpha"
 
+import re as _re
+
 _URDU_HINGLISH_MAP = {
     "inshaallah": "insha allah",
     "mashallah": "masha allah",
     "alhamdulillah": "alhamdu lillah",
+    "subhanallah": "subhaan allah",
+    "jazakallah": "jazaak allah",
+    "bismillah": "bismil laah",
+    "allah hafiz": "allaah haafiz,",
     "assalamu alaikum": "assalamu alaikum,",
     "walaikum assalam": "walaikum assalam,",
     "khayal rakhiye": "khayaal rakhiye,",
@@ -239,6 +245,15 @@ _URDU_HINGLISH_MAP = {
     "shab bakhair": "shab bakhair,",
     "shukriya": "shukriya,",
     "ameen": "aameen,",
+    "ramadan": "ramazaan",
+    "namaz": "namaaz",
+    "dua": "duaa",
+    "balasore": "baalaasore",
+    "baleshwar": "baaleshwar",
+    "bhubaneswar": "bhubaneshwar",
+    "odisha": "odeesha",
+    "tarik": "taariq",
+    "ayat": "aayat",
     "jaan": "jaan,",
     "zaroor": "zaroor",
     "bilkul": "bilkul",
@@ -247,14 +262,18 @@ _URDU_HINGLISH_MAP = {
     "achha": "achha,",
     "haanji": "haan ji,",
 }
+_COMPILED_URDU_MAP = tuple(
+    (_re.compile(rf"\b{_re.escape(src)}\b", flags=_re.I), dst)
+    for src, dst in _URDU_HINGLISH_MAP.items()
+)
+_MULTI_WS_RE = _re.compile(r"\s+")
 
 
 def normalize_hinglish_urdu(text: str) -> str:
-    """Normalize Hinglish/Urdu/English mixed text for natural Kokoro prosody."""
-    import re as _re
-    out = _re.sub(r"\s+", " ", str(text or "")).strip()
-    for src, dst in _URDU_HINGLISH_MAP.items():
-        out = _re.sub(rf"\b{_re.escape(src)}\b", dst, out, flags=_re.I)
+    """Normalize Hinglish/Urdu/English mixed text for natural Indian female prosody."""
+    out = _MULTI_WS_RE.sub(" ", str(text or "")).strip()
+    for pat, dst in _COMPILED_URDU_MAP:
+        out = pat.sub(dst, out)
     # Gentle pauses on Urdu/Devanagari stops
     out = out.replace("۔", ". ").replace("।", ". ")
     return out
