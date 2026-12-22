@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT))
 def run(out: Path) -> dict:
     os.environ.setdefault("QT_QPA_PLATFORM", "windows" if sys.platform == "win32" else "offscreen")
     from PyQt6.QtCore import QPoint
-    from PyQt6.QtWidgets import QApplication, QPushButton
+    from PyQt6.QtWidgets import QApplication, QPushButton, QComboBox, QLineEdit
     from PyQt6.QtGui import QFontMetrics, QFontInfo, QFontDatabase
     from gui.style import hud_font, mono_font
     from gui.window import MainWindow
@@ -116,6 +116,34 @@ def run(out: Path) -> dict:
                     result["issues"].append(f"{name}: wrong section mapping")
                 result["workspaces"].append({"name": name, "sections": visible})
                 capture(win, f"workspace-{name.lower()}")
+            # Explicitly capture the account and tool screens, not merely the
+            # first section in Connections. No provider requests are made.
+            win._open_workspace("Connections")
+            hub = win._ayat_hub_overlay
+            hub._nav.setCurrentRow(10)
+            pump()
+            accounts = hub._stack.widget(10)
+            picker = accounts.findChild(QComboBox)
+            for pid in ("whatsapp_biz", "gmail"):
+                idx = next((i for i in range(picker.count()) if picker.itemData(i)["id"] == pid), -1)
+                if idx < 0:
+                    result["issues"].append(f"Missing account {pid}")
+                    continue
+                picker.setCurrentIndex(idx)
+                pump()
+                capture(win, f"connection-{pid}-1280x720")
+                token = next(x for x in accounts.findChildren(QLineEdit)
+                             if x.placeholderText() == "Paste access token / API key")
+                if token.echoMode() != QLineEdit.EchoMode.Password:
+                    result["issues"].append(f"{pid}: credential not masked")
+            hub._nav.setCurrentRow(13)
+            pump()
+            capture(win, "connection-mcp-1280x720")
+            win.resize(820, 580)
+            pump()
+            capture(win, "connection-mcp-820x580")
+            win.resize(1280, 720)
+            pump()
             win._ayat_hub_overlay._close()
             win._tv_btn.click()
             pump()

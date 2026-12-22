@@ -166,8 +166,11 @@ class AyatControlCenter(QWidget):
         self._workspace_changed()
 
     def _workspace_changed(self, _index=None) -> None:
+        previous = self._workspace
         self._workspace = self._workspace_select.currentData()
         self._filter_sections(self._section_search.text())
+        if self._workspace == "Connections" and previous != self._workspace and not self._nav.item(10).isHidden():
+            self._nav.setCurrentRow(10)
 
     def _filter_sections(self, query: str) -> None:
         visible = []
@@ -179,7 +182,7 @@ class AyatControlCenter(QWidget):
         self._no_sections.setVisible(not visible)
         self._stack.setVisible(bool(visible))
         if visible and self._nav.currentRow() not in visible:
-            self._nav.setCurrentRow(visible[0])
+            self._nav.setCurrentRow(10 if self._workspace == "Connections" and 10 in visible else visible[0])
 
     def _on_async_done(self, job_id: int, value: object, error: str) -> None:
         job = self._jobs.pop(job_id, None)

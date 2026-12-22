@@ -100,6 +100,16 @@ def verify_account_connection(provider_id: str, timeout: float = 5.0) -> dict[st
                 return result("invalid_response", http_status=code, probe_scope=scope)
             data = json.loads(raw)
             valid = isinstance(data, dict) and not data.get("error") and validate(data)
+            if valid:
+                # A slow response cannot re-authenticate a locally revoked or
+                # replaced credential; emergency stop takes precedence.
+                current = load_api_keys()
+                if is_emergency_stopped():
+                    return result("emergency_stopped")
+                if (str(current.get(entry["key"]) or "").strip() != tok or
+                        (provider_id == "whatsapp_biz" and
+                         str(current.get("whatsapp_business_account_id") or "").strip() != waba)):
+                    return result("configuration_changed", note="Verify the current credential again.")
             return result("authenticated" if valid else "invalid_response",
                           http_status=code, probe_scope=scope)
     except urllib.error.HTTPError as exc:

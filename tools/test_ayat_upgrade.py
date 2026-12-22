@@ -9,6 +9,7 @@ import sys
 import tempfile
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE_DIR))
@@ -128,7 +129,8 @@ def test_mcp_accounts_media_nearby_ooda():
     assert len(accs) >= 6
 
     # Media honest handoff when no TMDB key
-    m = search_movies("Inception")
+    with patch("core.media_concierge.load_api_keys", return_value={}):
+        m = search_movies("Inception")
     assert m["ok"] is True
 
     # Nearby respects location permission
@@ -137,7 +139,10 @@ def test_mcp_accounts_media_nearby_ooda():
     assert nb["ok"] is False and nb.get("permission_required") == "location_monitoring_enabled"
 
     # OODA cycle
-    ooda = run_ooda_cycle(apply_model_upgrade=False)
+    # Virtual acceptance must not contact GitHub or audit package indexes.
+    with patch("core.ooda_improver.check_upstream_updates", return_value={"update_available": False, "message": "offline test fixture"}), \
+         patch("core.ooda_improver.importlib.util.find_spec", return_value=None):
+        ooda = run_ooda_cycle(apply_model_upgrade=False)
     assert ooda["brain_intact"] is True
     print("PASS  MCP registry, accounts, media, nearby permission gate & OODA cycle")
 
@@ -167,9 +172,11 @@ def test_frontend_18_sections():
     hub = AyatControlCenter()
     assert hub._nav.count() == 18 == len(SECTIONS)
     assert hub._stack.count() == 18
-    for i in range(18):
-        hub._nav.setCurrentRow(i)
-        assert hub._stack.currentIndex() == i
+    with patch.object(hub, "_run_async"):
+        for i in range(18):
+            hub._nav.setCurrentRow(i)
+            assert hub._stack.currentIndex() == i
+    assert not hub._failed_tabs, hub._failed_tabs
     hub.close()
     print("PASS  PyQt6 AyatControlCenter (18/18 sections rendered & navigated)")
 

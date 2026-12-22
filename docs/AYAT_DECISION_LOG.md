@@ -23,3 +23,6 @@ Use disposable test accounts and mocked network replies for all provider contrac
 
 ### 2026-12-22 — Native owner connection management
 Keep all connection controls in the existing native Hub, with external browser only for official setup/consent or manual personal WhatsApp linking. Use locally configured access tokens and existing services rather than a second agent or unofficial WhatsApp session. Read-only OAuth uses PKCE and a bounded loopback with state validation; no refresh token storage. Staged MCP servers require explicit trust, and remote tokens are scoped to registry entries in existing local config. Do not imply credentials are encrypted, automatic refresh, delivery, authenticated remote access or live Windows success.
+
+### 2026-12-22 — Expanded virtual acceptance
+Use a disposable source/data copy, actual offscreen Qt and authenticated local MCP servers while mocking external providers and upstream-update network checks. Do not use saved owner credentials. Only literal loopback MCP endpoints bypass environment proxy configuration; retain external host proxy and TLS behavior. Invalidate stale owner connection callbacks, recheck credentials/permission after verification, and select Connected Accounts by default. CI uses test-only dependencies; no new runtime packages or protected brain changes.

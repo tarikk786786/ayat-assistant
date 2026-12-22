@@ -15,7 +15,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install lightweight test dependencies
-        run: python -m pip install --upgrade pip pytest pytest-asyncio ruff psutil httpx numpy PyQt6 miniaudio
+        run: python -m pip install --upgrade pip pytest pytest-asyncio ruff psutil httpx numpy PyQt6 miniaudio mcp uvicorn
       - name: Compile check
         run: python -m py_compile main.py core/settings_service.py core/livekit_calling.py core/call_manager.py core/resource_governor.py core/security_hub.py core/nearby_alerts.py core/activepieces_gateway.py core/mcp_registry.py
       - name: Ruff critical lint
@@ -28,8 +28,8 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          python -c "import PyQt6.QtWidgets, miniaudio"
-          python -m pytest tests/test_ayat_hub_deep.py::HubQtTests tests/test_native_workspaces.py::NativeWorkspaceQtTests -v
+          python -c "import PyQt6.QtWidgets, miniaudio, mcp, uvicorn"
+          python -m pytest tests/test_ayat_hub_deep.py::HubQtTests tests/test_native_workspaces.py::NativeWorkspaceQtTests tests/test_connection_management.py::ConnectionsQtJourney tests/test_remote_mcp_acceptance.py -v
       - name: Capture native desktop acceptance evidence
         env:
           QT_QPA_PLATFORM: windows

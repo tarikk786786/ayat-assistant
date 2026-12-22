@@ -69,6 +69,7 @@ def build_accounts(hub):
     cancel = hub._btn("CANCEL SIGN-IN", lambda: cancel_event.set())
     cancel.setEnabled(False)
     cancel_event = threading.Event()
+    account_revision = 0
     hub.destroyed.connect(lambda *_: cancel_event.set())
     layout.addWidget(client)
     layout.addWidget(secret)
@@ -91,6 +92,8 @@ def build_accounts(hub):
             hub._display(out, entries)
 
     def change():
+        nonlocal account_revision
+        account_revision += 1
         token.clear()
         client.clear()
         secret.clear()
@@ -98,10 +101,12 @@ def build_accounts(hub):
         refresh()
 
     def save():
+        nonlocal account_revision
         if not token.text().strip():
             hub._display(out, "Enter a credential; disconnect explicitly to remove it.")
             return False
         p = picker.currentData()
+        account_revision += 1
         if p["id"] == "whatsapp_biz" and waba.text().strip():
             result = accounts.set_whatsapp_business_account_id(waba.text())
             if not result.get("ok"):
@@ -115,9 +120,11 @@ def build_accounts(hub):
         return bool(r.get("ok"))
 
     def disconnect():
+        nonlocal account_revision
         p = picker.currentData()
         extra = " Gmail and Calendar share this credential." if p["id"] in ("gmail", "calendar") else ""
         if hub._confirm("Disconnect local account?", "Remove AYAT's saved token only; revoke grants with provider separately." + extra):
+            account_revision += 1
             r = accounts.revoke_account_token(p["key"])
             token.clear()
             refresh(False)
@@ -132,11 +139,13 @@ def build_accounts(hub):
         if id(out) in hub._inflight:
             return
         pid = picker.currentData()["id"]
+        revision = account_revision
         def result(r):
-            if picker.currentData()["id"] == pid:
+            if account_revision == revision and picker.currentData()["id"] == pid:
                 done(r)
             else:
-                hub._display(out, {"id": pid, **r})
+                refresh(False)
+                hub._display(out, "Previous verification discarded: account selection or settings changed. Verify again.")
         hub._run_async(out, lambda: accounts.verify_account_connection(pid), "Checking read-only access...", on_result=result)
 
     account_controls = []
@@ -170,6 +179,8 @@ def build_accounts(hub):
     verify_btn = hub._btn("VERIFY LIVE AUTH", verify)
     setup_btn = hub._btn("OPEN PROVIDER SETUP", lambda: webbrowser.open(SETUP[picker.currentData()["id"]][0]))
     def save_business():
+        nonlocal account_revision
+        account_revision += 1
         r = accounts.set_whatsapp_business_account_id(waba.text())
         refresh(False)
         hub._display(out, r)
@@ -197,9 +208,12 @@ def build_accounts(hub):
     form.setContentsMargins(0, 0, 0, 0)
     layout.addWidget(fields_panel)
     edits = {}
+    service_revision = 0
     service_out = hub._out(90)
 
     def field_refresh():
+        nonlocal service_revision
+        service_revision += 1
         while form.count():
             widget = form.takeAt(0).widget()
             if widget:
@@ -229,10 +243,20 @@ def build_accounts(hub):
             field_refresh()
             hub._display(service_out, r)
 
+    def service_check():
+        key = service_picker.currentData()
+        revision = service_revision
+        def finish(r):
+            if revision == service_revision and service_picker.currentData() == key:
+                hub._display(service_out, r)
+            else:
+                hub._display(service_out, "Previous check discarded: service settings changed. Check again.")
+        hub._run_async(service_out, lambda: check_service(key), "Checking configured service...", on_result=finish)
+
     service_picker.currentIndexChanged.connect(lambda *_: field_refresh())
     field_refresh()
     layout.addLayout(hub._row(hub._btn("SAVE SERVICE", service_save),
-                              hub._btn("CHECK SERVICE", lambda: hub._run_async(service_out, lambda key=service_picker.currentData(): check_service(key), "Checking configured service...")),
+                              hub._btn("CHECK SERVICE", service_check),
                               hub._btn("DISCONNECT SERVICE", service_disconnect)))
     layout.addWidget(service_out, 1)
     return page, refresh

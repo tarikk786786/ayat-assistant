@@ -91,10 +91,15 @@ def test_03_long_prompt_prefix_cache_isolation():
             seen_prompts.append(user_msg)
             return FakeResp("4" if "2 + 2" in user_msg else "New Delhi")
 
-    with patch.object(multi_brain.httpx, "Client", FakeClient):
-        r1 = multi_brain.chat_with_fallback(p1, task_type="reasoning", excluded_providers={"gemini"})
-        r2 = multi_brain.chat_with_fallback(p2, task_type="reasoning", excluded_providers={"gemini"})
-        r1_cached = multi_brain.chat_with_fallback(p1, task_type="reasoning", excluded_providers={"gemini"})
+    # Explicitly opt in to the now-disabled-by-default cache. Never use
+    # machine API keys or a real provider for a test response.
+    with patch.object(multi_brain.httpx, "Client", FakeClient), \
+         patch.object(multi_brain, "_get_keys", return_value=["fixture-key-not-real"]), \
+         patch.object(multi_brain, "_cache", {}), patch.object(multi_brain, "_cooldowns", {}), \
+         patch.object(multi_brain, "select_provider_chain", return_value=["groq"]):
+        r1 = multi_brain.chat_with_fallback(p1, task_type="reasoning", use_cache=True)
+        r2 = multi_brain.chat_with_fallback(p2, task_type="reasoning", use_cache=True)
+        r1_cached = multi_brain.chat_with_fallback(p1, task_type="reasoning", use_cache=True)
 
     assert r1["text"] == "4"
     assert r2["text"] == "New Delhi", f"Cache collision returned stale answer: {r2}"
@@ -114,10 +119,12 @@ def test_04_frontend_lazy_startup_and_repeated_usage():
     assert dt_ms < 1500.0, f"AyatControlCenter init too slow: {dt_ms:.1f} ms"
 
     # Repeated tab cycling across all 18 sections twice
-    for _ in range(2):
-        for idx in range(18):
-            hub._nav.setCurrentRow(idx)
-            app.processEvents()
+    with patch.object(hub, "_run_async"):
+        for _ in range(2):
+            for idx in range(18):
+                hub._nav.setCurrentRow(idx)
+                app.processEvents()
+    assert not hub._failed_tabs, hub._failed_tabs
     hub._close()
 
 

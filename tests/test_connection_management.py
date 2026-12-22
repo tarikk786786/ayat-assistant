@@ -136,6 +136,28 @@ class ManagementJourney(unittest.TestCase):
             self.assertTrue(dev_integrations.vercel_list_projects()["ok"])
             self.assertEqual(mock.call_args.kwargs["headers"]["Authorization"], "Bearer " + SECRET)
 
+    def test_inflight_account_verification_cannot_restore_revoked_connection(self):
+        from core import accounts_hub
+        from memory import config_manager
+        from unittest.mock import Mock
+        import json
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(config_manager, "CONFIG_FILE", Path(tmp) / "keys.json"), \
+                patch.object(accounts_hub, "audit_event"), patch.object(accounts_hub, "is_emergency_stopped", return_value=False), \
+                patch("urllib.request.build_opener") as opener:
+            accounts_hub.set_account_token("google_oauth_token", SECRET)
+            reply = Mock()
+            reply.status = 200
+            def read(_n):
+                accounts_hub.revoke_account_token("google_oauth_token")
+                return json.dumps({"emailAddress": "fixture@example.invalid"}).encode()
+            reply.read.side_effect = read
+            opener.return_value.open.return_value.__enter__.return_value = reply
+            r = accounts_hub.verify_account_connection("gmail")
+            self.assertEqual(r["status"], "configuration_changed")
+            self.assertFalse(r["ok"])
+            self.assertNotIn("google_oauth_token", config_manager.load_api_keys())
+
 
 @unittest.skipUnless(importlib.util.find_spec("PyQt6"), "Qt not installed")
 class ConnectionsQtJourney(unittest.TestCase):
@@ -171,6 +193,69 @@ class ConnectionsQtJourney(unittest.TestCase):
                 self.assertFalse(mcp.list_servers())
             hub.deleteLater()
             app.processEvents()
+
+    def test_qt_whatsapp_late_verification_discarded_after_disconnect(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtTest import QTest
+        from PyQt6.QtWidgets import QApplication, QComboBox, QLineEdit, QPushButton, QTextEdit
+        from gui.ayat_hub import AyatControlCenter
+        from memory import config_manager
+        from core import accounts_hub
+
+        app = QApplication.instance() or QApplication([])
+        started, release = threading.Event(), threading.Event()
+        def slow_verify(_pid):
+            started.set()
+            release.wait(3)
+            return {"ok": True, "status": "authenticated"}
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(config_manager, "CONFIG_FILE", Path(tmp) / "keys.json"), \
+                patch.object(accounts_hub, "audit_event"), patch.object(accounts_hub, "verify_account_connection", side_effect=slow_verify):
+            hub = AyatControlCenter()
+            hub.resize(980, 700)
+            hub.show()
+            try:
+                hub.select_workspace("Connections")
+                self.assertEqual(hub._nav.currentRow(), 10)
+                app.processEvents()
+                page = hub._stack.widget(10)
+                combo = page.findChild(QComboBox)
+                i = next(i for i in range(combo.count()) if combo.itemData(i)["id"] == "whatsapp_biz")
+                combo.setCurrentIndex(i)
+                app.processEvents()
+                fields = {e.placeholderText(): e for e in page.findChildren(QLineEdit)}
+                token = fields["Paste access token / API key"]
+                self.assertEqual(token.echoMode(), QLineEdit.EchoMode.Password)
+                QTest.keyClicks(token, SECRET)
+                QTest.keyClicks(fields["WhatsApp Business account ID (not phone number)"], "12345")
+                buttons = {b.text(): b for b in page.findChildren(QPushButton)}
+                def click(name):
+                    button = buttons[name]
+                    page.ensureWidgetVisible(button)
+                    app.processEvents()
+                    QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+                click("SAVE & VERIFY")
+                self.assertTrue(started.wait(2))
+                self.assertEqual(token.text(), "")
+                with patch.object(hub, "_confirm", return_value=True):
+                    click("DISCONNECT")
+                self.assertNotIn("whatsapp_token", config_manager.load_api_keys())
+                release.set()
+                for _ in range(100):
+                    app.processEvents()
+                    if not hub._jobs:
+                        break
+                    QTest.qWait(10)
+                self.assertFalse(hub._jobs)
+                output = page.findChild(QTextEdit).toPlainText()
+                self.assertIn("discarded", output)
+                self.assertNotIn(SECRET, output)
+            finally:
+                release.set()
+                hub.close()
+                hub.deleteLater()
+                app.processEvents()
 
 
 if __name__ == "__main__":

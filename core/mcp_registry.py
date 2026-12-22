@@ -353,16 +353,29 @@ def _remote_mcp_session(
     if not sdk_available():
         return {"ok": False, "error": "Official 'mcp' Python SDK is not installed."}
     import asyncio
+    from urllib.parse import urlsplit
+
+    # Local servers must not be routed through a corporate/SOCKS proxy. Keep
+    # environment proxy and TLS behavior for all non-loopback endpoints.
+    parsed_endpoint = urlsplit(endpoint)
+    local = parsed_endpoint.scheme == "http" and parsed_endpoint.hostname in ("127.0.0.1", "localhost", "::1")
+    options = {}
+    if local:
+        import httpx
+        def direct_loopback_client(headers=None, timeout=None, auth=None):
+            return httpx.AsyncClient(headers=headers, timeout=timeout or httpx.Timeout(30, read=300),
+                                     auth=auth, trust_env=False, follow_redirects=False)
+        options["httpx_client_factory"] = direct_loopback_client
 
     async def _run() -> dict[str, Any]:
         from mcp import ClientSession
         hdrs = dict(headers or {})
         if transport == "sse":
             from mcp.client.sse import sse_client
-            ctx_mgr = sse_client(endpoint, headers=hdrs or None)
+            ctx_mgr = sse_client(endpoint, headers=hdrs or None, **options)
         else:
             from mcp.client.streamable_http import streamablehttp_client
-            ctx_mgr = streamablehttp_client(endpoint, headers=hdrs or None)
+            ctx_mgr = streamablehttp_client(endpoint, headers=hdrs or None, **options)
         async with ctx_mgr as streams:
             read_s, write_s = streams[0], streams[1]
             async with ClientSession(read_s, write_s) as sess:
@@ -390,7 +403,16 @@ def _remote_mcp_session(
     try:
         return asyncio.run(asyncio.wait_for(_run(), timeout=timeout))
     except Exception as exc:
-        return {"ok": False, "error": str(exc)}
+        # SDK task groups wrap HTTP failures. Preserve status without echoing
+        # URLs, bearer headers, or private exception messages.
+        import httpx
+        pending = [exc]
+        while pending:
+            err = pending.pop()
+            if isinstance(err, httpx.HTTPStatusError):
+                return {"ok": False, "error": f"MCP HTTP {err.response.status_code}"}
+            pending.extend(getattr(err, "exceptions", ()))
+        return {"ok": False, "error": f"MCP connection failed ({type(exc).__name__})"}
 
 
 def list_server_tools(name: str, timeout: float = 10.0) -> dict[str, Any]:
@@ -458,7 +480,7 @@ def call_server_tool(name: str, tool_name: str, arguments: dict[str, Any] | None
             audit_event("mcp_tool_call", {"server": name, "tool": tool_name})
             return {"ok": True, "server": name, "tool": tool_name, "wrapped": wrap_untrusted(f"mcp:{name}:{tool_name}", json.dumps(result)), "result": result}
         err_msg = res.get("error") or "; ".join(str(x) for x in (result.get("content") or [])) or "MCP tool returned isError=true"
-        audit_event("mcp_tool_error", {"server": name, "tool": tool_name, "error": str(err_msg)[:200]})
+        audit_event("mcp_tool_error", {"server": name, "tool": tool_name, "status": "remote_tool_failed"})
         return {"ok": False, "server": name, "tool": tool_name, "error": err_msg, "result": result}
     if tr != "stdio":
         return {"ok": False, "error": f"Unsupported MCP transport: {tr}"}
@@ -475,7 +497,7 @@ def call_server_tool(name: str, tool_name: str, arguments: dict[str, Any] | None
             if result.get("isError"):
                 content = result.get("content") or []
                 err_msg = "; ".join(str(c.get("text", c) if isinstance(c, dict) else c) for c in content) or "MCP tool returned isError=true"
-                audit_event("mcp_tool_error", {"server": name, "tool": tool_name, "error": err_msg[:200]})
+                audit_event("mcp_tool_error", {"server": name, "tool": tool_name, "status": "stdio_tool_failed"})
                 return {"ok": False, "server": name, "tool": tool_name, "error": err_msg, "result": result}
             audit_event("mcp_tool_call", {"server": name, "tool": tool_name})
             return {"ok": True, "server": name, "tool": tool_name, "wrapped": wrap_untrusted(f"mcp:{name}:{tool_name}", json.dumps(result)), "result": result}
