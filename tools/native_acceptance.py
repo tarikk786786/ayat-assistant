@@ -93,13 +93,17 @@ def run(out: Path) -> dict:
                 label = f"{width}x{height}"
                 for button in widgets:
                     contained(button, win._workspace_bar, f"{label} {button.text()}")
+                    if button.height() < 28:
+                        result["issues"].append(f"{label} {button.text()}: click target too short")
                 for key in ("_input", "_mute_btn", "_interrupt_btn"):
                     contained(getattr(win, key), win.centralWidget(), f"{label} {key}")
                 contained(win.hud, win.centralWidget(), f"{label} HUD")
                 result["layouts"].append({"requested": [width, height],
                                           "actual": [win.width(), win.height()],
                                           "hud": [win.hud.width(), win.hud.height()]})
-                capture(win, f"dashboard-{label}")
+                actual = f"{win.width()}x{win.height()}"
+                capture(win, f"dashboard-{label}" if label == actual else
+                        f"dashboard-request-{label}-actual-{actual}")
 
             win.resize(1280, 720)
             for name, ids in WORKSPACES:

@@ -1343,6 +1343,7 @@ class MainWindow(QMainWindow):
         row.setSpacing(5)
         for name, _ids in WORKSPACES:
             button = QPushButton(name)
+            button.setMinimumHeight(30)
             button.setFont(px_font(12, QFont.Weight.DemiBold))
             button.setStyleSheet(btn_css("dim", align="center"))
             button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1350,6 +1351,7 @@ class MainWindow(QMainWindow):
             button.clicked.connect(lambda _checked=False, n=name: self._open_workspace(n))
             row.addWidget(button, 1)
         self._tv_btn = QPushButton("TV mode")
+        self._tv_btn.setMinimumHeight(30)
         self._tv_btn.setCheckable(True)
         self._tv_btn.setFont(px_font(12, QFont.Weight.DemiBold))
         self._tv_btn.setStyleSheet(btn_css("primary", align="center"))
