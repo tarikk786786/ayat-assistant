@@ -574,9 +574,14 @@ class AyatControlCenter(QWidget):
             p, l = self._page("Voice & Communication (Gemini Live + Kokoro hf_alpha/hf_beta)")
             from core.tts import KOKORO_INDIAN_VOICES, normalize_hinglish_urdu
             from core.voice_guard import get_personality_config, update_personality_config
-            from memory.config_manager import AVAILABLE_VOICES, get_voice, save_voice
+            from memory.config_manager import (AVAILABLE_VOICES, get_voice, save_voice,
+                get_proactive_audio_enabled, save_proactive_audio_enabled)
             cfg = get_personality_config()
             live_voice = QComboBox(); live_voice.addItems(AVAILABLE_VOICES); live_voice.setCurrentText(get_voice())
+            room_filter = QCheckBox("Ignore background conversations (may delay replies)")
+            room_filter.setChecked(get_proactive_audio_enabled())
+            room_filter.setToolTip("Leave off for direct conversation; turn on in a shared room. "
+                                   "Microphone mute and wake-word controls still apply.")
             wake_in = QLabel("Wake phrase: Hey AYAT (fixed by installed wake model)")
             wake_in.setWordWrap(True)
             voice_options = (*KOKORO_INDIAN_VOICES, "hi-IN-SwaraNeural", "ur-IN-GulNeural", "en-IN-NeerjaNeural")
@@ -611,8 +616,10 @@ class AyatControlCenter(QWidget):
                 )
                 changed = (live_voice.currentText() != get_voice()
                            or previous["kokoro_voice"] != k_voice.currentText()
-                           or previous["tts_speed"] != spd)
+                           or previous["tts_speed"] != spd
+                           or room_filter.isChecked() != get_proactive_audio_enabled())
                 save_voice(live_voice.currentText())
+                save_proactive_audio_enabled(room_filter.isChecked())
                 if changed:
                     cb = getattr(self.window(), "on_voice_change", None)
                     if callable(cb):
@@ -672,6 +679,7 @@ class AyatControlCenter(QWidget):
 
             l.addLayout(self._row(QLabel("Gemini Live voice:"), live_voice))
             l.addWidget(wake_in)
+            l.addWidget(room_filter)
             l.addWidget(self._btn("SAVE VOICE SETTINGS", _v_save))
             l.addLayout(self._row(QLabel("Kokoro preview / fallback:"), k_voice, QLabel("Speed:"), k_spd, self._btn("PREVIEW VOICE", _v_preview)))
             l.addLayout(self._row(self._btn("ENROLL 'HEY AYAT' (2.5s MIC)", _v_enroll), self._btn("REFRESH AUDIO", _v_ref), self._btn("EMERGENCY MUTE MIC", _v_mute)))
