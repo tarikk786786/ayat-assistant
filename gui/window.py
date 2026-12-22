@@ -90,6 +90,7 @@ from PyQt6.QtWidgets import QGridLayout
 
 from gui.style import DISPLAY_CSS, btn_css, hud_font, px_font, scroll_css
 from gui.look import LOOK, AppearanceOverlay, Dock, DockButton, HudRoot, connector
+from gui.workspaces import WORKSPACES, microphone_status, side_columns
 from gui.overlays import _framed as _hud_framed
 _hud_framed(AppearanceOverlay)
 from gui.widgets import (AppTiles, ArcLogo, CommandFrame, DataRow, HeaderBar,
@@ -142,8 +143,8 @@ class MainWindow(QMainWindow):
 
         screen = QApplication.primaryScreen().availableGeometry()
         self.move(
-            (screen.width()  - _DEFAULT_W) // 2,
-            (screen.height() - _DEFAULT_H) // 2,
+            screen.x() + max(0, (screen.width() - _DEFAULT_W) // 2),
+            screen.y() + max(0, (screen.height() - _DEFAULT_H) // 2),
         )
 
         self.on_text_command   = None
@@ -160,6 +161,10 @@ class MainWindow(QMainWindow):
         self.ptt_hold          = None   # callable: (held: bool) -> None — windowed chord
         self.wake_get_state    = None   # callable: () -> dict {enabled, awake, ready}
         self._muted            = False
+        self._runtime_state = "INITIALISING"
+        self._permission_snapshot = {}
+        self._tv_mode = False
+        self._tv_was_fullscreen = False
         self._current_file: str | None = None
         self._remote_overlay: RemoteKeyOverlay | None = None
         self._customize_overlay: CustomizeOverlay | None = None
@@ -173,6 +178,7 @@ class MainWindow(QMainWindow):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
         root.addWidget(self._build_header())
+        root.addWidget(self._build_workspace_bar())
 
         body = QHBoxLayout()
         body.setContentsMargins(10, 10, 10, 10)
@@ -1169,13 +1175,20 @@ class MainWindow(QMainWindow):
             self._log.append_log(f"ERR: Shortcut failed — {e}")
 
     def _toggle_fullscreen(self):
-        if self.isFullScreen():
+        if self._tv_mode:
+            self._tv_btn.setChecked(False)
+            self._toggle_tv_mode(False)
+            if self.isFullScreen():
+                self.showNormal()
+        elif self.isFullScreen():
             self.showNormal()
         else:
             self.showFullScreen()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        if not hasattr(self, "_cam_preview"):
+            return
         self._fit_side_columns()
         cw = self.centralWidget()
         for ov in self._popups():
@@ -1201,6 +1214,9 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(0, self._update_connectors)
 
     def _update_metrics(self):
+        self._refresh_permissions()
+        if self.isMinimized():
+            return
         snap = _metrics.snapshot()
 
         cpu, mem = snap["cpu"], snap["mem"]
@@ -1292,8 +1308,15 @@ class MainWindow(QMainWindow):
         lay.addStretch()
 
         self._state_chip = StateChip()
-        self._state_chip.setFixedSize(220, 34)
-        lay.addWidget(self._state_chip)
+        self._state_chip.setFixedSize(200, 30)
+        states = QVBoxLayout()
+        states.setSpacing(0)
+        states.addWidget(self._state_chip)
+        self._mic_status_lbl = QLabel("MIC STATUS UNKNOWN")
+        self._mic_status_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._mic_status_lbl.setFont(px_font(10, QFont.Weight.DemiBold))
+        states.addWidget(self._mic_status_lbl)
+        lay.addLayout(states)
         lay.addStretch()
 
         clock_col = QVBoxLayout()
@@ -1311,6 +1334,41 @@ class MainWindow(QMainWindow):
         lay.addLayout(clock_col)
         return w
 
+    def _build_workspace_bar(self) -> QWidget:
+        bar = QWidget()
+        self._workspace_bar = bar
+        bar.setFixedHeight(38)
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(10, 2, 10, 2)
+        row.setSpacing(5)
+        for name, _ids in WORKSPACES:
+            button = QPushButton(name)
+            button.setFont(px_font(12, QFont.Weight.DemiBold))
+            button.setStyleSheet(btn_css("dim", align="center"))
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setToolTip(f"Open {name} workspace")
+            button.clicked.connect(lambda _checked=False, n=name: self._open_workspace(n))
+            row.addWidget(button, 1)
+        self._tv_btn = QPushButton("TV mode")
+        self._tv_btn.setCheckable(True)
+        self._tv_btn.setFont(px_font(12, QFont.Weight.DemiBold))
+        self._tv_btn.setStyleSheet(btn_css("primary", align="center"))
+        self._tv_btn.setToolTip("Fullscreen focus mode; keeps chat and commands accessible")
+        self._tv_btn.clicked.connect(self._toggle_tv_mode)
+        row.addWidget(self._tv_btn)
+        return bar
+
+    def _toggle_tv_mode(self, enabled: bool):
+        self._tv_mode = bool(enabled)
+        if enabled:
+            self._tv_was_fullscreen = self.isFullScreen()
+            self._close_popups()
+            self.showFullScreen()
+        elif not self._tv_was_fullscreen and self.isFullScreen():
+            self.showNormal()
+        self._tv_btn.setText("Exit TV" if enabled else "TV mode")
+        self._fit_side_columns()
+
     def _tick_clock(self):
         self._clock_lbl.setText(time.strftime("%I:%M:%S %p").lstrip("0"))
         tz = time.strftime("%Z").strip()
@@ -1325,11 +1383,11 @@ class MainWindow(QMainWindow):
     def _fit_side_columns(self) -> None:
         """Side columns grow with the window, within limits, so the centre keeps
         the space a larger window was opened for."""
-        W = self.width()
+        left, right, compact = side_columns(self.width(), self.height(), self._tv_mode)
         if hasattr(self, "_left_panel"):
-            self._left_panel.setFixedWidth(max(190, min(250, int(W * 0.19))))
+            self._left_panel.setFixedWidth(left)
         if hasattr(self, "_right_panel"):
-            self._right_panel.setFixedWidth(max(290, min(400, int(W * 0.27))))
+            self._right_panel.setFixedWidth(right)
         # The network graph is the first thing to give up its space: below this
         # height the gauges and the task list need it more, and the rate itself
         # is still in STATUS.
@@ -1340,12 +1398,14 @@ class MainWindow(QMainWindow):
         if hasattr(self, "_sys_panel"):
             self._sys_panel.setVisible(LOOK.module_on("systems"))
         if hasattr(self, "_apps_panel"):
-            self._apps_panel.setVisible(_OS == "Windows" and LOOK.module_on("windows"))
+            self._apps_panel.setVisible(_OS == "Windows" and not compact and LOOK.module_on("windows"))
         if hasattr(self, "_tasks_panel"):
             self._tasks_panel.setVisible(LOOK.module_on("tasks"))
         if hasattr(self, "_left_panel"):
-            self._left_panel.setVisible(any(
-                LOOK.module_on(k) for k in ("systems", "windows", "network", "status", "tasks")))
+            self._left_panel.setVisible(not self._tv_mode and any(
+                panel is not None and not panel.isHidden() for panel in
+                (getattr(self, name, None) for name in
+                 ("_sys_panel", "_apps_panel", "_net_panel", "_status_panel", "_tasks_panel"))))
         QTimer.singleShot(0, self._update_connectors)
 
     def _refresh_identity_rows(self) -> None:
@@ -1353,7 +1413,7 @@ class MainWindow(QMainWindow):
         try:
             from memory.config_manager import get_provider_mode, get_voice
             mode = str(get_provider_mode() or "gemini")
-            engine = "GEMINI LIVE" if mode == "gemini" else f"LOCAL {mode.upper()}"
+            engine = "GEMINI LIVE" if mode == "gemini" else f"{mode.upper()}"
             voice = str(get_voice() or "--").upper()
         except Exception:
             engine, voice = "GEMINI LIVE", "--"
@@ -1363,15 +1423,29 @@ class MainWindow(QMainWindow):
             self._row_voice.set_value(voice)
         self._refresh_status_strip()
 
+    def _refresh_permissions(self) -> None:
+        try:
+            from core.security_hub import get_permissions
+            perms = get_permissions()
+        except Exception:
+            perms = {}
+        self._permission_snapshot = perms
+        self._refresh_status_strip()
+
     def _refresh_status_strip(self) -> None:
-        if not hasattr(self, "_status_strip"):
-            return
-        mic = ("MIC · MUTED", "MUTED_C") if self._muted else ("MIC · LIVE", "GREEN")
-        self._status_strip.set_items([
-            (f"ENGINE · {getattr(self, '_engine_label', 'GEMINI LIVE')}", "GREEN"),
-            mic,
-            (f"PROTOCOL · {APP_PROTOCOL}", "PRI"),
-        ])
+        label, colour = microphone_status(self._runtime_state, self._muted, self._permission_snapshot)
+        if hasattr(self, "_mic_status_lbl"):
+            if self._mic_status_lbl.text() != label:
+                self._mic_status_lbl.setText(label)
+                self._mic_status_lbl.setStyleSheet(f"color: {getattr(C, colour)}; background: transparent;")
+        if hasattr(self, "_state_chip"):
+            state = "STOPPED" if label == "STOPPED" else ("MUTED" if self._muted else self._runtime_state)
+            self._state_chip.set_state(state)
+        if hasattr(self, "_status_strip"):
+            self._status_strip.set_items([
+                (label, colour),
+                (f"CONFIG · {getattr(self, '_engine_label', 'UNKNOWN')}", "PRI"),
+            ])
 
     def _build_left_panel(self) -> QWidget:
         w = QWidget()
@@ -1604,6 +1678,8 @@ class MainWindow(QMainWindow):
         self._show_content("ROUTINE", "\n".join(lines)[:4000])
 
     def _refresh_tasks(self) -> None:
+        if self.isMinimized() or not self._tasks_panel.isVisible():
+            return
         if getattr(self, "_tasks_stack", None) is not None and self._tasks_stack.currentIndex() == 1:
             self._refresh_routines()
             return
@@ -1677,7 +1753,7 @@ class MainWindow(QMainWindow):
 
         row = QHBoxLayout()
         row.setSpacing(8)
-        self._mute_btn = IconButton("mic", 38, "MIC ACTIVE", "GREEN")
+        self._mute_btn = IconButton("mic", 38, "MUTE MIC", "PRI")
         self._mute_btn.setToolTip("Mute or unmute the microphone  [F4]")
         self._mute_btn.clicked.connect(self._toggle_mute)
         self._style_mute_btn()
@@ -1885,7 +1961,7 @@ class MainWindow(QMainWindow):
 
     # ── Mark 58 Deck: open apps and weather, looked up off the UI thread ──────
     def _poll_apps(self) -> None:
-        if self._apps_busy or not self.isVisible():
+        if self._apps_busy or not self.isVisible() or self.isMinimized() or not self._apps_panel.isVisible():
             return
         self._apps_busy = True
 
@@ -1966,7 +2042,7 @@ class MainWindow(QMainWindow):
         drawer.adjustSize()
         cw = self.centralWidget()
         h = drawer.sizeHint().height()
-        top_min = self._header.height() + 2 if hasattr(self, "_header") else 60
+        top_min = self._header.height() + self._workspace_bar.height() + 2 if hasattr(self, "_workspace_bar") else 60
         if hasattr(self, "_dock"):
             bottom = self._dock.mapTo(cw, QPoint(0, 0)).y() + 6
             top = max(top_min, bottom - h)
@@ -3149,7 +3225,7 @@ class MainWindow(QMainWindow):
     def _fit_popup(self, ov) -> None:
         cw = self.centralWidget()
         want_w, want_h = getattr(ov, "_want", (ov.width(), ov.height()))
-        top = (self._header.height() + 6) if hasattr(self, "_header") else 8
+        top = (self._header.height() + self._workspace_bar.height() + 6) if hasattr(self, "_workspace_bar") else 8
         bottom = cw.height() - ((self._dock.height() + 4) if hasattr(self, "_dock") else 8)
         if bottom - top < 320:                       # tiny window: use all of it
             top, bottom = 6, cw.height() - 6
@@ -3217,18 +3293,31 @@ class MainWindow(QMainWindow):
         self._centre_overlay(ov)
         self._memory_overlay = ov
 
-    def _open_ayat_hub(self):
+    def _hub(self):
         from gui.ayat_hub import AyatControlCenter
         ov = getattr(self, "_ayat_hub_overlay", None)
         if ov is None:
             ov = AyatControlCenter(parent=self.centralWidget())
             self._ayat_hub_overlay = ov
-        elif ov.isVisible():
+        return ov
+
+    def _open_workspace(self, name: str):
+        ov = self._hub()
+        ov.select_workspace(name)
+        self._show_popup(ov, ov._OW, ov._OH)
+
+    def _open_ayat_hub(self):
+        ov = self._hub()
+        if ov.isVisible():
             ov._close()
             return
+        ov.select_workspace(None)
         self._show_popup(ov, ov._OW, ov._OH)
 
     def _toggle_compact_mode(self):
+        if self._tv_mode:
+            self._tv_btn.setChecked(False)
+            self._toggle_tv_mode(False)
         if self.isFullScreen():
             self.showNormal()
         if self.width() > 900:
@@ -3324,32 +3413,35 @@ class MainWindow(QMainWindow):
         self.hud.muted = muted
         self._style_mute_btn()
         if muted:
-            self._apply_state("MUTED")
+            self._refresh_status_strip()
             self._log.append_log("SYS: Microphone muted." + (f" {note}" if note else ""))
         else:
-            self._apply_state("LISTENING")
-            self._log.append_log("SYS: Microphone active." + (f" {note}" if note else ""))
+            self._refresh_status_strip()
+            self._log.append_log("SYS: Microphone unmuted; capture depends on runtime and permissions." + (f" {note}" if note else ""))
 
     def _style_mute_btn(self):
         if self._muted:
-            self._mute_btn.set_look("mic_off", "MIC MUTED", "MUTED_C")
+            self._mute_btn.set_look("mic_off", "UNMUTE MIC", "MUTED_C")
         else:
-            self._mute_btn.set_look("mic", "MIC ACTIVE", "GREEN")
+            self._mute_btn.set_look("mic", "MUTE MIC", "PRI")
         self._refresh_status_strip()
 
     def _send(self):
         txt = self._input.text().strip()
         if not txt: return
+        if not self.on_text_command:
+            self._log.append_log("SYS: Runtime is not ready; command retained.")
+            return
         self._input.clear()
         self._log.append_log(f"You: {txt}")
         if self.on_text_command:
             threading.Thread(target=self.on_text_command, args=(txt,), daemon=True).start()
 
     def _apply_state(self, state: str):
-        self.hud.state    = state
-        self.hud.speaking = (state == "SPEAKING")
-        if hasattr(self, "_state_chip"):
-            self._state_chip.set_state(state)
+        self._runtime_state = str(state or "UNKNOWN").upper()
+        self.hud.state = self._runtime_state
+        self.hud.speaking = self._runtime_state == "SPEAKING"
+        self._refresh_status_strip()
 
     def _check_config(self) -> bool:
         d = _read_full_config()

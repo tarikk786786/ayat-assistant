@@ -11,3 +11,6 @@
 
 ### 2026-12-22 — Adaptive policy inside existing brain
 Keep one authoritative runtime. Add only deterministic latest-turn classification, conservative fallback eligibility/deadlines, no stale default cache, schema-aware existing tool calls, multilingual lexical recall, and native/fallback prompt accuracy guidance. Do not bolt on secondary autonomous frameworks or model weights. No claim of human cognition, hard network deadline, live model verification, or smaller installed executable until measured. Preserve explicit offline preference for existing users; never silently launch a local model or add paid-only providers to the automatic chain.
+
+### 2026-12-22 — Native six-workspace dashboard
+Preserve MainWindow, JarvisUI, backend signals, existing QPainter reactor/face choices, and the lazy 18-section Hub. Make primary navigation explicit, offer a TV focus layout with conversation still visible, prioritize controls at compact sizes, report permission/runtime state honestly, and suspend hidden animation. No new UI framework, image assets, service, or changes to protected controller files. UI tests run offscreen on Windows CI; physical display behavior remains unverified.

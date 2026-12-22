@@ -25,6 +25,7 @@ from PyQt6.QtWidgets import (
 
 from gui.style import btn_css, hud_font, mono_font, scroll_css
 from gui.theme import C
+from gui.workspaces import WORKSPACES, section_matches
 
 log = logging.getLogger(__name__)
 
@@ -65,6 +66,7 @@ class AyatControlCenter(QWidget):
         self._tab_loaded: set[int] = set()
         self._failed_tabs: set[int] = set()
         self._dev_mode = False
+        self._workspace = None
         self._pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="AyatHubPool")
         pool = self._pool
         self.destroyed.connect(lambda *_: pool.shutdown(wait=False, cancel_futures=True))
@@ -78,7 +80,7 @@ class AyatControlCenter(QWidget):
         root.setSpacing(8)
 
         hdr = QHBoxLayout()
-        title = QLabel("✦  AYAT CONTROL CENTER  ·  MADE BY TARIK")
+        title = QLabel("AYAT CONTROL CENTER")
         title.setFont(hud_font(12, QFont.Weight.Bold))
         title.setStyleSheet(f"color: {C.PRI}; background: transparent;")
         title.setWordWrap(True)
@@ -96,6 +98,13 @@ class AyatControlCenter(QWidget):
         nav_layout.setContentsMargins(0, 0, 0, 0)
         nav_layout.setSpacing(6)
         self._section_search = self._inp("Find a section…")
+        self._workspace_select = QComboBox()
+        self._workspace_select.addItem("All workspaces", None)
+        for name, _ids in WORKSPACES:
+            self._workspace_select.addItem(name, name)
+        self._workspace_select.setStyleSheet(
+            f"QComboBox {{ color: {C.WHITE}; background: #081922; padding: 6px; border: 1px solid {C.BORDER}; }}")
+        nav_layout.addWidget(self._workspace_select)
         nav_layout.addWidget(self._section_search)
         self._nav = QListWidget()
         self._nav.setMinimumWidth(155)
@@ -108,8 +117,13 @@ class AyatControlCenter(QWidget):
             f"QListWidget::item:selected {{ background: {C.PRI_DIM}; color: {C.WHITE}; font-weight: bold; }}"
         )
         for s in SECTIONS:
-            self._nav.addItem(s)
+            self._nav.addItem(s.split(". ", 1)[-1])
         nav_layout.addWidget(self._nav, 1)
+        self._no_sections = QLabel("No matching sections")
+        self._no_sections.setWordWrap(True)
+        self._no_sections.setStyleSheet(f"color: {C.TEXT_MED}; background: transparent;")
+        self._no_sections.hide()
+        nav_layout.addWidget(self._no_sections)
         body.addWidget(nav_panel)
         self._section_search.textChanged.connect(self._filter_sections)
         self._stack = QStackedWidget()
@@ -125,14 +139,33 @@ class AyatControlCenter(QWidget):
         self._ensure_tab_built(0)
         self._nav.currentRowChanged.connect(self._on_tab_changed)
         self._nav.setCurrentRow(0)
+        self._workspace_select.currentIndexChanged.connect(self._workspace_changed)
 
     def _set_developer_mode(self, enabled: bool) -> None:
         self._dev_mode = enabled
 
+    def select_workspace(self, name: str | None) -> None:
+        """Called by the main window; the same lazy Hub is reused."""
+        index = self._workspace_select.findData(name)
+        self._section_search.clear()
+        self._workspace_select.setCurrentIndex(max(0, index))
+        self._workspace_changed()
+
+    def _workspace_changed(self, _index=None) -> None:
+        self._workspace = self._workspace_select.currentData()
+        self._filter_sections(self._section_search.text())
+
     def _filter_sections(self, query: str) -> None:
-        query = query.strip().casefold()
+        visible = []
         for index, title in enumerate(SECTIONS):
-            self._nav.item(index).setHidden(query not in title.casefold())
+            match = section_matches(index, title, query, self._workspace)
+            self._nav.item(index).setHidden(not match)
+            if match:
+                visible.append(index)
+        self._no_sections.setVisible(not visible)
+        self._stack.setVisible(bool(visible))
+        if visible and self._nav.currentRow() not in visible:
+            self._nav.setCurrentRow(visible[0])
 
     def _on_async_done(self, job_id: int, value: object, error: str) -> None:
         job = self._jobs.pop(job_id, None)
