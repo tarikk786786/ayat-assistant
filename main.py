@@ -1375,19 +1375,56 @@ class JarvisLive:
         return (url, key, f"{url}/auto-login?key={key}", manual,
                 getattr(self._dashboard, "_bind_error", "") or "")
 
+    def _quick_reply(self, command) -> str:
+        """Worker-only local path. Failure must never retry an action through a model."""
+        from core import quick_commands
+        from core.security_hub import tool_execution_blocked
+        from core.settings_service import load_settings
+        try:
+            if inputlock.held() or tool_execution_blocked():
+                return "Local command blocked by the current security settings."
+            if self.session is not None and getattr(self, "_life_advisory_session", None) is self.session:
+                return "Please wait until the check-in ends."
+            style = load_settings().get("language_style")
+            def run_action(name, args):
+                if not self._action_registry.has(name):
+                    return outcome.failed(name, "Built-in action unavailable")
+                return self._action_registry.run(name, args, {"player": self.ui})
+
+            return quick_commands.answer(command, run_action, style=style)
+        except Exception as exc:
+            self.ui.write_log(f"SYS: Local command unavailable ({type(exc).__name__}).")
+            return "I couldn't verify that locally."
+
     def _on_text_command(self, text: str):
         self._last_user_speech = time.monotonic()
         if self._wake_enabled and not self._awake:
             self.ui.write_log("SYS: I'm asleep — say 'Hey AYAT' or tap WAKE NOW first.")
             return
+        # Only explicit owner text enters this path. System alerts, tool results,
+        # remote messages and partial Live transcripts never enter it.
+        from core.quick_commands import parse
+        command = parse(text)
+        if command:
+            loop = self._loop
+            session = self.session
+            if loop and loop.is_running() and hasattr(session, "send_owner_text"):
+                asyncio.run_coroutine_threadsafe(session.send_owner_text(text), loop)
+            else:
+                # MainWindow already dispatches text from a worker thread.
+                self.ui.write_log(f"AYAT: {self._quick_reply(command)}")
+            return
         if not self._loop or not self.session:
             # Automatic fallback to AYAT Unified Multi-Brain (cloud -> local Ollama)
             def _fallback_reply():
                 try:
-                    from core.multi_brain import build_personality_context, chat_with_fallback
-                    ctx = build_personality_context()
-                    full_prompt = f"{ctx}\n\nUser: {text}" if ctx else text
-                    res = chat_with_fallback(full_prompt, task_type="reasoning")
+                    from core.multi_brain import chat_with_fallback
+                    from core.adaptive_intelligence import plan_turn
+                    policy = plan_turn(text)
+                    # The router already attaches personality and memory.
+                    res = chat_with_fallback(text, task_type=policy.task,
+                                             max_attempts=policy.attempts,
+                                             total_deadline_s=policy.deadline)
                     if res.get("ok"):
                         prov = res.get("provider", "multibrain")
                         reply_txt = str(res.get("text") or "").strip()
@@ -3105,6 +3142,8 @@ class JarvisLive:
                         return result
 
                     session.send_client_content = _send_and_arm
+                    if hasattr(session, "set_quick_handler"):
+                        session.set_quick_handler(self._quick_reply)
 
                     self.session          = session
                     self.audio_in_queue   = asyncio.Queue()

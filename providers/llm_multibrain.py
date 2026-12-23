@@ -14,12 +14,43 @@ from typing import Any, AsyncIterator
 from .base import DEFAULT_CAPS, Field, FunctionCall
 
 
+def _valid_fields(args: dict, schema: dict) -> bool:
+    """Check simple declared fields without coercing model output into actions."""
+    if not isinstance(schema, dict):
+        return False
+    fields = schema.get("properties", {})
+    if not isinstance(fields, dict):
+        return False
+    types = {"string": (str,), "integer": (int,), "number": (int, float),
+             "boolean": (bool,), "object": (dict,), "array": (list,), "null": (type(None),)}
+    for key, value in args.items():
+        if key not in fields and schema.get("additionalProperties") is False:
+            return False
+        spec = fields.get(key, {})
+        if not isinstance(spec, dict):
+            return False
+        kind = str(spec.get("type", "")).lower()
+        if kind in types and type(value) not in types[kind]:
+            return False
+        if "enum" in spec and value not in spec["enum"]:
+            return False
+        if kind in ("integer", "number"):
+            import math
+            if (isinstance(value, float) and not math.isfinite(value)
+                    or "minimum" in spec and value < spec["minimum"]
+                    or "maximum" in spec and value > spec["maximum"]):
+                return False
+    return True
+
+
 class MultiBrainLLM:
     def __init__(self, cfg: dict | None = None):
         cfg = cfg or {}
         self.task = str(cfg.get("task") or "auto").strip() or "auto"
         self.prefer_local = bool(cfg.get("prefer_local", False))
         self.caps = dict(DEFAULT_CAPS)
+        # Only the explicitly selected vision mode may forward pipeline images.
+        self.caps["vision"] = self.task == "vision"
 
     def _classify_task(self, text: str) -> str:
         from core.adaptive_intelligence import plan_turn
@@ -44,6 +75,10 @@ class MultiBrainLLM:
         for m in messages or []:
             role = m.get("role", "user")
             content = m.get("content", "")
+            # Images belong to the current user turn. Retain older textual
+            # context, but never upload a previous photo with a new request.
+            if role == "user":
+                images.clear()
             if isinstance(content, list):
                 txt_bits = []
                 for p in content:
@@ -51,10 +86,12 @@ class MultiBrainLLM:
                         continue
                     if p.get("type") == "text":
                         txt_bits.append(p.get("text", ""))
-                    elif p.get("type") in ("image", "image_url"):
+                    elif role == "user" and p.get("type") in ("image", "image_url"):
                         images.append(p)
                 content = " ".join(txt_bits)
             text = str(content or "").strip()
+            if not text and role == "user" and images:
+                text = "Describe the image."
             if not text:
                 continue
             if role == "system":
@@ -83,6 +120,7 @@ class MultiBrainLLM:
         task_kind = policy.task
         tool_note = ""
         if tools:
+            tools = [t.get("function", t) for t in tools if isinstance(t, dict)]
             names = [t.get("name", "") for t in tools if isinstance(t, dict) and t.get("name")]
             if names:
                 tool_note = (
@@ -132,11 +170,14 @@ class MultiBrainLLM:
                     missing = [r for r in req_fields if r not in tc_args]
                     if missing:
                         return f"Rejected tool call '{tc_name}': missing required fields {missing}.", []
+                    if not _valid_fields(tc_args, schema):
+                        return f"Rejected tool call '{tc_name}': invalid field values.", []
                     return "", [FunctionCall(id=f"mb_{tc_name}", name=tc_name, args=dict(tc_args))]
                 if tc_name:
                     return f"Rejected unauthorized tool '{tc_name}'.", []
-            except Exception:
-                pass
+            except (TypeError, ValueError, AttributeError):
+                return "The tool request was invalid. No action was taken.", []
+            return "The tool request was incomplete. No action was taken.", []
         return raw_text, []
 
     async def chat(
@@ -156,13 +197,19 @@ class MultiBrainLLM:
             yield {"tool_calls": calls}
 
     def probe(self, check_vision: bool = False) -> tuple[bool, str]:
-        from core.multi_brain import get_brain_dashboard
+        from core.multi_brain import PROVIDERS, select_provider_chain
 
-        dash = get_brain_dashboard()
-        avail = [p["id"] for p in dash.get("providers", []) if p.get("configured")]
-        if not avail:
-            return False, "No AI providers configured in .env or environment."
-        return True, f"MultiBrain ready ({len(avail)} configured: {', '.join(avail[:5])})"
+        vision = check_vision or self.caps["vision"]
+        if vision and not self.caps["vision"]:
+            return False, "Select vision routing to enable pipeline images."
+        chain = select_provider_chain("vision" if vision else self.task)
+        if vision:
+            chain = [p for p in chain if p != "gemini" and "vision" in PROVIDERS[p]["caps"]]
+        elif self.prefer_local:
+            chain = select_provider_chain("offline") + chain
+        if not chain:
+            return False, "No eligible provider for this route. Check configuration and cooldowns."
+        return True, "Configured routes (connectivity untested): " + ", ".join(chain)
 
 
 def _make(cfg: dict) -> MultiBrainLLM:

@@ -13,7 +13,11 @@ def _normal(text: str) -> str:
 
 @lru_cache(maxsize=8)
 def _pattern(terms: tuple[str, ...]) -> re.Pattern:
-    return re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, terms)) + r")(?!\w)")
+    # Python's \w excludes Indic combining marks. Treat them as part of
+    # the word so a prefix such as कोड inside कोडित is not a standalone tool cue.
+    word = r"[\w\u0900-\u0903\u093a-\u094f\u0951-\u0957\u0962-\u0963\u064b-\u065f\u0670]"
+    return re.compile(r"(?<!" + word + ")(?:" + "|".join(re.escape(_normal(t)) for t in terms)
+                      + r")(?!" + word + ")")
 
 
 def _matches(text: str, terms: tuple[str, ...]) -> bool:
@@ -22,15 +26,22 @@ def _matches(text: str, terms: tuple[str, ...]) -> bool:
 
 _FRESH = ("latest", "current", "today", "right now", "breaking news", "weather",
           "price now", "search online", "verify", "aaj", "abhi", "taaza",
+          "mausam", "mosam", "khabar", "khabrein", "khabre", "news", "breaking",
+          "forecast", "temperature", "headlines", "live score", "बारिश", "खबर", "खबरें",
+          "समाचार", "तापमान", "بارش", "خبریں", "خبر", "درجہ حرارت",
           "मौसम", "आज", "ताज़ा", "अभी", "آج", "ابھی", "موسم", "تازہ")
 _CODE = ("code", "coding", "python", "bug", "function", "refactor", "git", "sql",
-         "debug", "repository", "repo", "कोड", "कोडिंग", "کوڈ")
+         "debug", "javascript", "typescript", "traceback", "repository", "repo", "कोड", "कोडिंग", "کوڈ")
 _REASON = ("why", "analyze", "analyse", "compare", "plan", "architecture", "reason",
            "research", "explain", "kyun", "kaise", "kyon", "तुलना", "क्यों", "कैसे",
            "کیوں", "کیسے", "تحقیق")
-_VISION = ("image", "screenshot", "photo", "camera", "look at", "तस्वीर", "تصویر")
+_VISION = ("image", "screenshot", "photo", "camera", "tasveer", "तस्वीर", "फ़ोटो", "फोटो", "تصویر", "تصاویر", "فوٹو")
 _FAST = ("hello", "hi", "hey", "thanks", "thank you", "salaam", "assalamu alaikum",
-         "namaste", "नमस्ते", "سلام", "السلام علیکم")
+         "namaste", "shukriya", "shukria", "dhanyavaad", "नमस्ते", "धन्यवाद", "शुक्रिया",
+         "سلام", "السلام علیکم", "شکریہ")
+
+
+_FAST_NORMALIZED = frozenset(map(_normal, _FAST))
 
 
 @dataclass(frozen=True)
@@ -54,7 +65,7 @@ def plan_turn(text: str, *, has_images: bool = False, requested: str = "auto") -
         task = "vision"
     elif fresh or _matches(current, _REASON):
         task = "reasoning"
-    elif current.strip("!?.، ") in _FAST:
+    elif current.strip("!?.،؟۔। ") in _FAST_NORMALIZED:
         task = "fast"
     else:
         task = "reasoning"

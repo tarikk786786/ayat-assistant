@@ -359,7 +359,7 @@ def open_app(parameters=None, response=None, player=None,
         # No spelling of it is installed: the name may be in another language
         # than the system's, or a description. The system's own list decides,
         # before anything is looked for or started under the wrong name.
-        meant = installed_apps.find_by_meaning(spoken)
+        meant = None if parameters.get("local_only") else installed_apps.find_by_meaning(spoken)
         if meant is not None:
             print(f"[open_app] {spoken!r} means {meant.name!r} on this system")
             spoken = meant.name

@@ -143,6 +143,8 @@ class PipelineEngine:
         self._history: list[dict] = []
         self._queue: asyncio.Queue = asyncio.Queue()
         self._gen: Optional[asyncio.Task] = None
+        self._quick_handler = None
+        self._quick_turn = None
         self._closed = False
         # Tool calls handed out and not yet answered. A model that emits two
         # calls in one turn must have BOTH answered before the next generation,
@@ -313,7 +315,16 @@ class PipelineEngine:
         self._vad_quiet_ms = 0.0
         self._vad_started = False
 
-    async def send_client_content(self, *, turns, turn_complete: bool = True) -> None:
+    def set_quick_handler(self, handler) -> None:
+        self._quick_handler = handler
+
+    async def send_owner_text(self, text: str) -> None:
+        """Completed microphone utterance or explicitly submitted desktop text."""
+        await self.send_client_content(turns={"role": "user", "parts": [{"text": text}]},
+                                       owner_input=True)
+
+    async def send_client_content(self, *, turns, turn_complete: bool = True,
+                                  owner_input: bool = False) -> None:
         """A user turn: text, an image, or both. Starts a generation."""
         if self._closed:
             return
@@ -338,7 +349,9 @@ class PipelineEngine:
         # the MICROPHONE heard and nothing else, so injected text never appears
         # there. The engine matches it — the transcript is emitted where speech
         # is actually recognised, in `flush_microphone`.
-        self._history.append({"role": "user", "content": content})
+        entry = {"role": "user", "content": content}
+        self._history.append(entry)
+        self._quick_turn = entry if owner_input and turn_complete and not self._awaiting else None
         self._done_calls.clear()
         self._rounds = 0
         self._queue_generation()
@@ -443,6 +456,21 @@ class PipelineEngine:
             self._gen.cancel()
         self._gen = asyncio.create_task(self._generate())
 
+    async def _reply_events(self):
+        # Use identity rather than text so a repeated injected utterance cannot
+        # inherit the user's authorization. Consume it before yielding control.
+        turn, self._quick_turn = self._quick_turn, None
+        if (self._quick_handler and turn is not None and self._history
+                and self._history[-1] is turn and not self._awaiting):
+            from core.quick_commands import parse
+            command = parse(turn["content"])
+            if command:
+                answer = await asyncio.to_thread(self._quick_handler, command)
+                yield {"text": answer}
+                return
+        async for event in self._llm.chat(self._messages(), self._tools):
+            yield event
+
     async def _generate(self) -> None:
         said: list[str] = []
         calls: list[FunctionCall] = []
@@ -451,7 +479,7 @@ class PipelineEngine:
         thinking = _ReasoningFilter()
         pending = ""            # visible text not yet a whole sentence
         try:
-            async for ev in self._llm.chat(self._messages(), self._tools):
+            async for ev in self._reply_events():
                 if ev.get("text"):
                     visible = thinking.feed(ev["text"])
                     if visible and first_word is None:
@@ -785,8 +813,7 @@ class PipelineEngine:
             # It also clears main.py's stall watchdog immediately, so a local
             # model taking its time never looks like a dead connection.
             await self._emit(Msg.heard(text))
-            await self.send_client_content(
-                turns={"role": "user", "parts": [{"text": text}]})
+            await self.send_owner_text(text)
         return text
 
 

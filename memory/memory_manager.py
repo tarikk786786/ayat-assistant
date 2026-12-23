@@ -342,15 +342,33 @@ def _recall_words(text: str) -> list[str]:
     return cleaned.split()
 
 
+# Only bridge explicit everyday vocabulary. Keep names and the stored value
+# verbatim, and rank a direct word match above a translation.
+_RECALL_CONCEPTS = (
+    ("city", "shehar", "shahar", "शहर", "شہر"),
+    ("name", "naam", "नाम", "نام"),
+    ("birthday", "janamdin", "janmdin", "जन्मदिन", "سالگرہ"),
+    ("food", "khana", "खाना", "کھانا"),
+    ("breakfast", "nashta", "नाश्ता", "ناشتہ"),
+    ("language", "bhasha", "zabaan", "भाषा", "زبان"),
+    ("colour", "color", "rang", "रंग", "رنگ"),
+    ("favourite", "favorite", "pasand", "पसंद", "پسند"),
+)
+_CONCEPT = {word: terms[0] for terms in _RECALL_CONCEPTS for word in terms}
+
+
 def _score(query_words: list[str], cat: str, key: str, value: str) -> int:
     """Exact words outrank weak substrings; a shared category alone is weak."""
     keys = set(_recall_words(key))
     vals = set(_recall_words(value))
     cats = set(_recall_words(cat))
     score = 0
+    concepts = {_CONCEPT[k] for k in keys if k in _CONCEPT}
     for word in set(query_words):
         if word in keys:
             score += 10
+        elif _CONCEPT.get(word) in concepts:
+            score += 7
         elif len(word) >= 3 and any(k.startswith(word) for k in keys):
             score += 4
         if word in vals:
@@ -370,7 +388,7 @@ def search_memory(query: str, limit: int = 8) -> str:
     if query and query.strip() and not words:
         return "Please name the person, preference or topic you want me to recall."
 
-    rows: list[tuple[int, str, str, str]] = []
+    rows: list[tuple[int, str, str, str, str]] = []
     for cat, items in memory.items():
         if not isinstance(items, dict):
             continue                     # skip 'sessions', which is a list
@@ -380,14 +398,17 @@ def search_memory(query: str, limit: int = 8) -> str:
                 continue
             s = _score(words, cat, key, val) if words else 1
             if s > 0:
-                rows.append((s, cat, key, val))
+                updated = str(entry.get("updated") or "") if isinstance(entry, dict) else ""
+                rows.append((s, updated, cat, key, val))
 
     if not rows:
         return (f"Nothing stored about '{query}'." if query
                 else "I have not stored anything about this person yet.")
 
-    rows.sort(key=lambda r: (-r[0], r[2]))
-    lines = [f"{cat}/{_pretty(key)}: {val}" for _s, cat, key, val in rows[:max(1, limit)]]
+    # Ties prefer the more recent ISO-dated fact. Keep exact relevance primary.
+    rows.sort(key=lambda r: r[3])
+    rows.sort(key=lambda r: (r[0], r[1]), reverse=True)
+    lines = [f"{cat}/{_pretty(key)}: {val}" for _s, _date, cat, key, val in rows[:max(1, limit)]]
     head  = (f"Stored facts matching '{query}':" if query
              else "Everything currently stored:")
     more  = (f"\n(+{len(rows) - len(lines)} more — search with a narrower keyword)"

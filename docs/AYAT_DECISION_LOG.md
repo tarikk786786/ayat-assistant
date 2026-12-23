@@ -30,3 +30,11 @@ Use a disposable source/data copy, actual offscreen Qt and authenticated local M
 ### Call lifecycle and idle work
 
 Keep the existing CallManager as the single owner. Preserve mute and hold separately from transport state. Use cancellable one-shot timers only while waiting for pickup, connection or recovery. Let live dashboard events update the browser, with 30-second reconciliation on a healthy connection and two-second recovery checks otherwise. Reuse the existing proactive call policy. Move blocking ARI work off the voice event loop. Keep manual controls available and respect the outbound preference and emergency stop. The original six protected hashes were verified before updating the main.py digest. No new production packages, models or recurring server processes.
+
+### Lightweight intelligence and responsiveness
+
+Keep the existing controller, speech pipeline, Gemini Live and MultiBrain. Resolve only exact whole requests locally, after wake and security checks. Desktop shortcut replies outside PipelineEngine go to the log. PipelineEngine uses its existing speech output for completed inputs. Model output, injected alerts and partial transcripts cannot invoke the shortcut path. Treat an unmatched volume reading as unverified. Do not retry a failed local action through a model.
+
+Choose remote model IDs from the public [OpenRouter](https://openrouter.ai/api/v1/models) and [NVIDIA](https://integrate.api.nvidia.com/v1/models) catalogs checked during development. Use the free Gemma 4 26B A4B route on OpenRouter, Gemma 3 4B for fast NVIDIA text, Gemma 3 12B for general NVIDIA text, and Nemotron 3 Nano Omni for NVIDIA images. Catalog entries can change. No credentials were used for catalog checks. No runtime discovery loop, weight download, paid-only automatic route or new package. Pipeline images require explicit vision routing. Keep only current-turn images and preserve textual history.
+
+Refresh provider settings once per chain selection. Temporarily skip compatible HTTP endpoints for 15 seconds after gateway, connection or timeout failures. Reuse existing rate-limit, deadline and attempt controls. Preserve direct word matches above translated memory concepts and use recent ISO dates to break ties. Only the intentional main.py and providers/engine_pipeline.py digest changes were applied after checking the originals.

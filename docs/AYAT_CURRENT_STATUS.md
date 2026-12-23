@@ -92,3 +92,13 @@ Mute and hold survive reconnect. A pending call has a one-shot timeout. A busy c
 Verification on Linux with isolated settings and offscreen Qt included AYAT Doctor full (118 tests passed, 242 subtests passed, five warnings, upgrade and priority scripts and critical lint passed), Doctor security, and 12 additional calling, loopback and failure tests. Chromium with a simulated microphone exercised answer, decline, audio in both directions, mute through hold and reconnect, hang-up and browser initiation. The idle browser issued only its initial state request during a six-second connected sample.
 
 No Windows build, human listening, real PBX registration, mobile carrier call, live push delivery or locked-screen phone ringing was verified. Test with an actual paired device before relying on alerts. The browser can be suspended in the background.
+
+## Lightweight intelligence update based on 964bceb
+
+Exact English, Hinglish, Hindi and Urdu phrases for time, date, weekday, volume and five named applications can run without an LLM. Try “kitne baje hain?”, “आज कौन सा दिन है?”, “والیوم کتنا ہے؟” or “open calculator”. The shortcuts support specific phrases. Other requests continue through the existing assistant. Pipeline speech uses completed transcriptions. Typed shortcuts outside the pipeline return a log reply. Native Gemini Live speech continues through Gemini.
+
+The memory search now matches eight everyday concepts across scripts. Updated remote model defaults, input-aware image routing, provider cooldowns and checks for simple declared tool fields are covered by offline tests. Select vision routing for MultiBrain pipeline images. A configured route does not guarantee connectivity, quota or free access.
+
+Linux QA with isolated settings and offscreen Qt passed AYAT Doctor full (172 tests, 242 subtests, five warnings, upgrade and priority scripts, critical lint), Doctor security and 12 additional calling tests. The desktop controller and real action registry handled a simulated volume change to zero and blocked commands during sleep, emergency stop and an advisory session.
+
+For “kitne baje hain?” the desktop text handler through an in-memory log took 3.68 ms on first invocation after import, then 0.023 ms median and 0.063 ms p95 across 1,000 warm invocations. Fast chain selection with empty settings took one configuration read, down from five on 964bceb. These isolated measurements exclude app startup, GUI rendering, network, transcription and speech. The release still needs physical Windows device and live account testing. No executable was rebuilt.

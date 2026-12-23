@@ -93,7 +93,7 @@ PROVIDERS: dict[str, dict[str, Any]] = {
         "label": "OpenRouter",
         "env_keys": ("OPENROUTER_API_KEYS", "OPENROUTER_API_KEY"),
         "base_url": "https://openrouter.ai/api/v1",
-        "default_model": "meta-llama/llama-3.3-70b-instruct:free",
+        "default_model": "google/gemma-4-26b-a4b-it:free",
         "free_or_local": True,
         "caps": ("vision", "coding", "reasoning", "automation"),
     },
@@ -109,7 +109,9 @@ PROVIDERS: dict[str, dict[str, Any]] = {
         "label": "NVIDIA NIM",
         "env_keys": ("NVIDIA_API_KEYS", "NVIDIA_API_KEY"),
         "base_url": "https://integrate.api.nvidia.com/v1",
-        "default_model": "meta/llama-3.1-70b-instruct",
+        "default_model": "google/gemma-3-12b-it",
+        "fast_model": "google/gemma-3-4b-it",
+        "vision_model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
         "free_or_local": True,
         "caps": ("coding", "reasoning", "vision"),
     },
@@ -150,18 +152,25 @@ TASK_ROUTING: dict[str, tuple[str, ...]] = {
 }
 
 
-def _get_keys(provider_id: str) -> list[str]:
+def _provider_settings() -> dict:
+    """One settings snapshot per selection. Pick up account changes on the next turn."""
     _load_dotenv_once()
+    try:
+        from memory.config_manager import load_api_keys
+        return load_api_keys()
+    except Exception:
+        return {}
+
+
+def _get_keys(provider_id: str, settings: dict | None = None) -> list[str]:
+    if settings is None:
+        settings = _provider_settings()
     meta = PROVIDERS.get(provider_id) or {}
     keys: list[str] = []
     if provider_id not in ("gemini", "ollama") and meta:
-        try:
-            from memory.config_manager import load_api_keys
-            local_key = str(load_api_keys().get("provider_" + provider_id + "_api_key") or "").strip()
-            if len(local_key) > 8:
-                keys.append(local_key)
-        except Exception:
-            pass
+        local_key = str(settings.get("provider_" + provider_id + "_api_key") or "").strip()
+        if len(local_key) > 8:
+            keys.append(local_key)
     for env_name in meta.get("env_keys", ()):
         raw = os.environ.get(env_name, "").strip()
         if raw:
@@ -170,13 +179,9 @@ def _get_keys(provider_id: str) -> list[str]:
                 if len(p) > 8 and p not in keys:
                     keys.append(p)
     if provider_id == "gemini" and not keys:
-        try:
-            from memory.config_manager import get_gemini_key
-            gk = str(get_gemini_key() or "").strip()
-            if len(gk) > 15:
-                keys.append(gk)
-        except Exception:
-            pass
+        gk = str(settings.get("gemini_api_key") or "").strip()
+        if len(gk) > 15:
+            keys.append(gk)
     return keys
 
 
@@ -237,8 +242,9 @@ def get_brain_dashboard() -> dict[str, Any]:
     except Exception:
         pass
     rows = []
+    settings = _provider_settings()
     for pid, meta in PROVIDERS.items():
-        keys = _get_keys(pid)
+        keys = _get_keys(pid, settings)
         configured = bool(keys) or pid == "ollama"
         rows.append({
             "id": pid,
@@ -310,6 +316,7 @@ def _shared_system_prompt() -> str:
 def select_provider_chain(task_type: str = "reasoning") -> list[str]:
     order = TASK_ROUTING.get(task_type, TASK_ROUTING["reasoning"])
     now = time.monotonic()
+    settings = _provider_settings()
     usable: list[str] = []
     for pid in order:
         if _cooldowns.get(pid, 0.0) > now:
@@ -322,7 +329,7 @@ def select_provider_chain(task_type: str = "reasoning") -> list[str]:
         if pid == "ollama":
             if task_type == "offline":
                 usable.append(pid)
-        elif _get_keys(pid):
+        elif _get_keys(pid, settings):
             usable.append(pid)
     return usable
 
@@ -354,14 +361,15 @@ def chat_with_fallback(
                 if now - ts < _CACHE_TTL:
                     return {**val, "cached": True}
 
-    active_set: set[str] = getattr(_tls, "active_providers", None) or set()
-    if getattr(_tls, "active_providers", None) is None:
+    active_set = getattr(_tls, "active_providers", None)
+    if active_set is None:
+        active_set = set()
         _tls.active_providers = active_set
     excluded = set(excluded_providers or ()) | active_set
 
     chain = [p for p in select_provider_chain(task_type) if p != "sarvam" and p not in excluded]
     if preferred and preferred in PROVIDERS and preferred not in excluded and preferred != "sarvam":
-        if _cooldowns.get(preferred, 0) <= time.monotonic() and (_next_key(preferred) or preferred == "ollama"):
+        if _cooldowns.get(preferred, 0) <= time.monotonic() and (preferred == "ollama" or _get_keys(preferred)):
             chain = [preferred] + [p for p in chain if p != preferred]
     if images:
         # The Gemini text SDK path below does not forward images. Never silently
@@ -433,8 +441,15 @@ def chat_with_fallback(
                     errors.append(f"{pid}: unsupported image payload")
                     continue
                 user_content = parts
+            # Use a multimodal endpoint only with actual image input. Do
+            # not query a remote model catalog on the interactive path.
+            model = meta["default_model"]
+            if images:
+                model = meta.get("vision_model", model)
+            elif task_type == "fast":
+                model = meta.get("fast_model", model)
             payload = {
-                "model": meta["default_model"],
+                "model": model,
                 "messages": [
                     {"role": "system", "content": sys_prompt},
                     {"role": "user", "content": user_content},
@@ -459,17 +474,21 @@ def chat_with_fallback(
                     errors.append(f"{pid}: 429 rate limited")
                     continue
                 if r.status_code != 200:
+                    if r.status_code in (502, 503, 504):
+                        _cooldowns[pid] = time.monotonic() + 15.0
                     _record_stat(pid, False, dt)
                     errors.append(f"{pid}: HTTP {r.status_code}")
                     continue
                 txt = ((r.json().get("choices") or [{}])[0].get("message") or {}).get("content", "")
                 if isinstance(txt, str) and txt.strip():
-                    _record_stat(pid, True, dt, meta["default_model"])
-                    res = {"ok": True, "provider": pid, "model": meta["default_model"], "latency_ms": dt, "text": txt, "cached": False}
+                    _record_stat(pid, True, dt, model)
+                    res = {"ok": True, "provider": pid, "model": model, "latency_ms": dt, "text": txt, "cached": False}
                     if use_cache and not images:
                         _store_cache(cache_key, res)
                     return res
             except Exception as e:
+                if isinstance(e, (httpx.TimeoutException, httpx.ConnectError)):
+                    _cooldowns[pid] = time.monotonic() + 15.0
                 dt = round((time.perf_counter() - t0) * 1000, 1)
                 _record_stat(pid, False, dt)
                 errors.append(f"{pid}: {e}")

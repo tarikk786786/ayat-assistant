@@ -1,12 +1,12 @@
 {
   "recorded_at": 1797781733,
   "hashes": {
-    "main.py": "fbe74530de4e5d332bae7a0b9e2627a9c8dc254287084cc11c63efbf8c1d885c",
+    "main.py": "b509b40e3ae80dc49eafa819e9c60159169b41be83feb101ca4045c6fdcbbd39",
     "core/gemini.py": "c31a0d01c2cf4dc2c2119dad39a7524095f506e5bb4eafd1cf2faf8d53bb227e",
     "core/llm_client.py": "54734db111f162db7fd87b21fceb0176e02e67daece4e755948cbafbb5f72ceb",
     "core/tasks/brain.py": "56641aaf705b4b0c2e2225eff7f88d69e4c7503a1824e45a4e33d341970fcfc5",
     "core/tasks/engine.py": "69743b53efba46fee0fcc8df98926c2ce7a7c3b8d1bef415dc59deaad4dae4d8",
-    "providers/engine_pipeline.py": "405db2d3c4196b5c0c635e2bcb30c8b1cb93d1de17ab8bba9ac2efc77c3261ce"
+    "providers/engine_pipeline.py": "36d2f5665ee346611dc2d861b9ffc7625bf1b02a8bdd612cdffa71a051edfe36"
   },
   "note": "Intentional startup legacy-state migration and active Kokoro settings wiring; other protected hashes unchanged.",
   "line_ending_normalized": "lf"

@@ -1075,6 +1075,10 @@ def computer_settings(
                     "computer_settings",
                     "this system does not report its volume, so the new "
                     "level could not be read back", wanted=action, asked=target)
+            if now != target:
+                return outcome.unverified(
+                    "computer_settings", "the measured level differs from the requested level",
+                    wanted=action, asked=target, volume=now)
             return outcome.done("computer_settings", wanted=action,
                                 volume=now, verified=True)
         except Exception as e:
