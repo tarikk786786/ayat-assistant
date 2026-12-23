@@ -26,3 +26,7 @@ Keep all connection controls in the existing native Hub, with external browser o
 
 ### 2026-12-22 — Expanded virtual acceptance
 Use a disposable source/data copy, actual offscreen Qt and authenticated local MCP servers while mocking external providers and upstream-update network checks. Do not use saved owner credentials. Only literal loopback MCP endpoints bypass environment proxy configuration; retain external host proxy and TLS behavior. Invalidate stale owner connection callbacks, recheck credentials/permission after verification, and select Connected Accounts by default. CI uses test-only dependencies; no new runtime packages or protected brain changes.
+
+### Call lifecycle and idle work
+
+Keep the existing CallManager as the single owner. Preserve mute and hold separately from transport state. Use cancellable one-shot timers only while waiting for pickup, connection or recovery. Let live dashboard events update the browser, with 30-second reconciliation on a healthy connection and two-second recovery checks otherwise. Reuse the existing proactive call policy. Move blocking ARI work off the voice event loop. Keep manual controls available and respect the outbound preference and emergency stop. The original six protected hashes were verified before updating the main.py digest. No new production packages, models or recurring server processes.

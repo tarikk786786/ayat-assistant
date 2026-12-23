@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import secrets
 import threading
 import time
@@ -87,7 +88,12 @@ class CallManager:
         self._peer: str = "phone"
         self._started_at: float = 0.0
         self._connected_at: float = 0.0
-        self._ring_started_at: float = 0.0
+        self._muted = False
+        self._held = False
+        self._timer: threading.Timer | None = None
+        self._deadline = 0.0
+        self._channel_id = ""
+        self._missed_alert: tuple[str, str] | None = None
         self._video_enabled: bool = False
         self._speaker_on: bool = True
         self._seen_nonces: dict[str, float] = {}
@@ -120,9 +126,17 @@ class CallManager:
                 "duration_sec": max(0, dur),
                 "video_enabled": self._video_enabled,
                 "speaker_on": self._speaker_on,
-                "muted": self._state == CallState.MUTED,
-                "on_hold": self._state == CallState.ON_HOLD,
+                "muted": self._muted,
+                "on_hold": self._held,
             }
+
+    def owns_call(self, cid: str) -> bool:
+        with self._lock:
+            return bool(cid) and cid == self._call_id and self._state in _ACTIVE_STATES
+
+    def is_ringing(self, cid: str) -> bool:
+        with self._lock:
+            return cid == self._call_id and self._state == CallState.RINGING
 
     def is_active_or_connecting(self) -> bool:
         with self._lock:
@@ -183,6 +197,9 @@ class CallManager:
         reason: str = "Voice call",
         peer: str = "phone",
         video: bool = False,
+        *,
+        alert: tuple[str, str] | None = None,
+        manual: bool = False,
     ) -> dict[str, Any]:
         with self._lock:
             if is_emergency_stopped():
@@ -192,6 +209,15 @@ class CallManager:
             if self._state in _ACTIVE_STATES:
                 return {"ok": False, "error": f"Call already in progress ({self._state.value})."}
 
+            if alert and not manual:
+                from core.livekit_calling import evaluate_proactive_call
+                event, summary = alert
+                decision = evaluate_proactive_call(
+                    "P0" if event == "emergencies" else "P1", event, summary
+                )
+                if decision["action"] != "call":
+                    return {"ok": False, "error": decision.get("reason", decision["action"])}
+            self._missed_alert = alert
             self._call_id = f"call-{secrets.token_hex(6)}"
             self._direction = "outgoing" if direction == "outgoing" else "incoming"
             self._reason = reason.strip() or "Voice call"
@@ -199,14 +225,18 @@ class CallManager:
             self._video_enabled = bool(video)
             self._started_at = time.time()
             self._connected_at = 0.0
-            self._ring_started_at = time.time()
             self._state = CallState.RINGING if self._direction == "outgoing" else CallState.CONNECTING
+            try:
+                timeout = int(get_call_policy().get("ring_timeout_sec", 30))
+            except (ValueError, TypeError, OverflowError):
+                timeout = 30
+            self._set_timeout(max(1, min(timeout, 120)) if self._state == CallState.RINGING else 20)
             tok = self.issue_call_token(self._call_id)
             audit_event("call_start", {"call_id": self._call_id, "direction": self._direction, "reason": self._reason})
             self._emit()
             return {"ok": True, "call_id": self._call_id, "call_token": tok, "snapshot": self.snapshot()}
 
-    def accept_call(self, call_id: str | None = None) -> dict[str, Any]:
+    def accept_call(self, call_id: str | None = None, *, browser=False, sip=False) -> dict[str, Any]:
         with self._lock:
             if is_emergency_stopped():
                 return {"ok": False, "error": "Emergency stop is active; cannot accept call."}
@@ -214,15 +244,50 @@ class CallManager:
                 return {"ok": False, "error": f"Cannot accept from state {self._state.value}"}
             if call_id and call_id != self._call_id:
                 return {"ok": False, "error": "Call ID mismatch"}
-            self._state = CallState.ACTIVE
-            if not self._connected_at:
+            if browser and self._state != CallState.RINGING:
+                return {"ok": False, "error": "Already answered"}
+            if sip:
+                self._peer = "linphone_1002"
+            else:
+                self._cancel_channel()
+            self._state = CallState.CONNECTING if browser else CallState.ACTIVE
+            self._set_timeout(20 if browser else 0)
+            if not browser and not self._connected_at:
                 self._connected_at = time.time()
             audit_event("call_accept", {"call_id": self._call_id})
             self._emit()
-            return {"ok": True, "snapshot": self.snapshot()}
+            return {"ok": True, "snapshot": self.snapshot(), "call_token": self.issue_call_token(self._call_id)}
 
-    def reject_call(self, reason: str = "Rejected") -> dict[str, Any]:
+    def connect_sip(self) -> str | None:
+        """Only the first answer claims media. Reject overlapping browser/SIP sessions."""
         with self._lock:
+            if self._state == CallState.IDLE:
+                if not self.start_call("incoming", "Linphone SIP Call", peer="linphone_1002")["ok"]:
+                    return None
+            elif self._state != CallState.RINGING:
+                return None
+            return self._call_id if self.accept_call(sip=True)["ok"] else None
+
+    def attach_channel(self, cid: str, channel_id: str) -> None:
+        # The user may have answered in a browser or hung up during the ARI request.
+        with self._lock:
+            if cid == self._call_id and (self._state == CallState.RINGING or self._peer == "linphone_1002"):
+                self._channel_id = channel_id
+            else:
+                self._cancel_channel(channel_id)
+
+    def _cancel_channel(self, channel_id: str = "") -> None:
+        if not channel_id:
+            channel_id, self._channel_id = self._channel_id, ""
+        if channel_id:
+            from core.asterisk_bridge import ARI_CLIENT
+            threading.Thread(target=ARI_CLIENT.hangup_channel, args=(channel_id,),
+                             name="ayat-end-sip", daemon=True).start()
+
+    def reject_call(self, reason: str = "Rejected", *, call_id=None) -> dict[str, Any]:
+        with self._lock:
+            if call_id and (call_id != self._call_id or self._state != CallState.RINGING):
+                return {"ok": False, "error": "No longer ringing"}
             if self._state not in _ACTIVE_STATES:
                 return {"ok": False, "error": "No ringing/active call to reject"}
             cid = self._call_id
@@ -235,6 +300,7 @@ class CallManager:
         with self._lock:
             if self._state != CallState.ACTIVE:
                 return {"ok": False, "error": f"Cannot mute in state {self._state.value}"}
+            self._muted = True
             self._state = CallState.MUTED
             self._emit()
             return {"ok": True, "snapshot": self.snapshot()}
@@ -245,6 +311,7 @@ class CallManager:
                 return {"ok": False, "error": "Emergency stop is active; cannot unmute."}
             if self._state != CallState.MUTED:
                 return {"ok": False, "error": f"Cannot unmute in state {self._state.value}"}
+            self._muted = False
             self._state = CallState.ACTIVE
             self._emit()
             return {"ok": True, "snapshot": self.snapshot()}
@@ -253,6 +320,7 @@ class CallManager:
         with self._lock:
             if self._state not in (CallState.ACTIVE, CallState.MUTED):
                 return {"ok": False, "error": f"Cannot hold in state {self._state.value}"}
+            self._held = True
             self._state = CallState.ON_HOLD
             self._emit()
             return {"ok": True, "snapshot": self.snapshot()}
@@ -263,32 +331,42 @@ class CallManager:
                 return {"ok": False, "error": "Emergency stop is active; cannot resume call."}
             if self._state != CallState.ON_HOLD:
                 return {"ok": False, "error": f"Cannot resume in state {self._state.value}"}
-            self._state = CallState.ACTIVE
+            self._held = False
+            self._state = CallState.MUTED if self._muted else CallState.ACTIVE
             self._emit()
             return {"ok": True, "snapshot": self.snapshot()}
 
-    def mark_reconnecting(self) -> dict[str, Any]:
+    def mark_reconnecting(self, call_id=None) -> dict[str, Any]:
         with self._lock:
+            if call_id and self._call_id != call_id:
+                return {"ok": False, "error": "Call changed"}
             if self._state in (CallState.ACTIVE, CallState.MUTED, CallState.ON_HOLD):
+                self._set_timeout(20)
                 self._state = CallState.RECONNECTING
                 self._emit()
                 return {"ok": True, "snapshot": self.snapshot()}
             return {"ok": False, "error": f"Not connected ({self._state.value})"}
 
-    def mark_connected(self) -> dict[str, Any]:
+    def mark_connected(self, call_id=None) -> dict[str, Any]:
         with self._lock:
             if is_emergency_stopped():
                 return {"ok": False, "error": "Emergency stop is active; cannot mark call connected."}
-            if self._state in (CallState.CONNECTING, CallState.RECONNECTING, CallState.RINGING):
-                self._state = CallState.ACTIVE
+            if call_id and self._call_id != call_id:
+                return {"ok": False, "error": "Call changed"}
+            if self._state in (CallState.CONNECTING, CallState.RECONNECTING):
+                self._set_timeout(0)
+                self._state = (CallState.ON_HOLD if self._held else
+                               CallState.MUTED if self._muted else CallState.ACTIVE)
                 if not self._connected_at:
                     self._connected_at = time.time()
                 self._emit()
                 return {"ok": True, "snapshot": self.snapshot()}
             return {"ok": False, "error": f"Cannot mark connected from {self._state.value}"}
 
-    def hang_up(self, reason: str = "Completed") -> dict[str, Any]:
+    def hang_up(self, reason: str = "Completed", *, call_id=None) -> dict[str, Any]:
         with self._lock:
+            if call_id and call_id != self._call_id:
+                return {"ok": False, "error": "Call changed"}
             if self._state == CallState.IDLE:
                 return {"ok": True, "snapshot": self.snapshot()}
             cid = self._call_id
@@ -297,15 +375,38 @@ class CallManager:
             audit_event("call_hangup", {"call_id": cid, "reason": reason})
             return {"ok": True, "snapshot": self.snapshot()}
 
-    def check_timeouts(self) -> bool:
+    def _set_timeout(self, seconds: int) -> None:
+        if self._timer:
+            self._timer.cancel()
+            self._timer = None
+        self._deadline = 0.0
+        if seconds:
+            self._deadline = time.monotonic() + seconds
+            self._timer = threading.Timer(seconds, self.check_timeouts, (self._call_id,))
+            self._timer.daemon = True
+            self._timer.start()
+
+    def check_timeouts(self, call_id=None) -> bool:
         with self._lock:
-            if self._state == CallState.RINGING:
-                policy = get_call_policy()
-                if time.time() - self._ring_started_at > int(policy.get("ring_timeout_sec", 30)):
-                    self._record_history(CallState.MISSED, "Ring timeout")
-                    self._reset_to_idle(CallState.MISSED)
-                    return True
-            return False
+            if (call_id and call_id != self._call_id) or not self._deadline or time.monotonic() < self._deadline:
+                return False
+            ringing = self._state == CallState.RINGING
+            final = CallState.MISSED if ringing else CallState.FAILED
+            alert = self._missed_alert if not self._connected_at else None
+            try:
+                self._record_history(final, "Ring timeout" if ringing else "Connection timeout")
+            finally:
+                self._reset_to_idle(final)
+        if alert:
+            _push_alert(*alert)
+        return True
+
+    def take_alert(self, cid: str) -> tuple[str, str] | None:
+        with self._lock:
+            if cid != self._call_id:
+                return None
+            alert, self._missed_alert = self._missed_alert, None
+            return alert
 
     def emergency_stop(self, *, _from_hub: bool = False) -> dict[str, Any]:
         if not _from_hub:
@@ -323,6 +424,10 @@ class CallManager:
         return self.start_call(direction="outgoing", reason=reason)
 
     def _reset_to_idle(self, final_state: CallState) -> None:
+        self._set_timeout(0)
+        self._cancel_channel()
+        self._muted = self._held = False
+        self._missed_alert = None
         self._state = final_state
         self._emit()
         self._state = CallState.IDLE
@@ -345,8 +450,12 @@ class CallManager:
         }
         hist = list_history()
         hist.insert(0, entry)
-        HISTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
-        HISTORY_FILE.write_text(json.dumps(hist[:200], indent=2), encoding="utf-8")
+        try:
+            HISTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
+            HISTORY_FILE.write_text(json.dumps(hist[:200], indent=2), encoding="utf-8")
+        except OSError as exc:
+            # A full disk must never prevent a hang-up or emergency stop.
+            logging.getLogger(__name__).warning("Call history unavailable (%s)", type(exc).__name__)
 
 
 # ── Policy & History Helpers ──────────────────────────────────────────────────
@@ -412,19 +521,36 @@ def normalize_indian_phone(raw: str) -> str:
     return cleaned
 
 
+def _push_alert(event_type: str, reason: str) -> dict[str, Any] | None:
+    if is_emergency_stopped():
+        return None
+    try:
+        from core.ntfy_notifier import is_ntfy_configured, send_ntfy
+        if is_ntfy_configured():
+            return send_ntfy(title=f"AYAT · {event_type.replace('_', ' ').title()}",
+                             message=reason, priority="urgent" if event_type == "emergencies" else "high")
+    except Exception as exc:
+        return {"ok": False, "error": type(exc).__name__}
+    return None
+
+
 def notify_by_call(event_type: str = "verified_alerts", reason: str = "AYAT notification", force: bool = False) -> dict[str, Any]:
     """Initiate an authorized outbound call (LiveKit/Asterisk/Linphone + In-App WS) with ntfy fallback."""
     if is_emergency_stopped():
         return {"ok": False, "error": "Emergency stop is active; outbound calls and notifications are blocked."}
     policy = get_call_policy()
     is_emergency = event_type == "emergencies"
-    if not force and not is_emergency:
-        if not policy.get("allow_ayat_outbound", True):
-            return {"ok": False, "error": "Outbound AYAT notification calls disabled in call policy."}
-        triggers = policy.get("triggers") or {}
-        if event_type in triggers and not triggers.get(event_type):
-            return {"ok": False, "error": f"Trigger '{event_type}' is disabled in call policy."}
-    res = CALL_MANAGER.start_call(direction="outgoing", reason=f"[{event_type}] {reason}")
+    if not force and event_type not in DEFAULT_CALL_POLICY["triggers"]:
+        return {"ok": False, "error": "Unknown call trigger."}
+    if policy.get("allow_ayat_outbound", True) is not True:
+        return {"ok": False, "error": "Outbound AYAT calls disabled."}
+    res = CALL_MANAGER.start_call(direction="outgoing", reason=f"[{event_type}] {reason}",
+                                  alert=(event_type, reason), manual=force)
+    if not res["ok"]:
+        return res
+    # Return a request acknowledgement, never an audio credential or delivery claim.
+    res.pop("call_token", None)
+    res["delivery"] = "requested"
     phone = normalize_indian_phone(str(policy.get("default_phone") or ""))
     if phone:
         res["configured_phone"] = phone
@@ -434,7 +560,7 @@ def notify_by_call(event_type: str = "verified_alerts", reason: str = "AYAT noti
     ari_ok = False
     try:
         from memory.config_manager import load_api_keys
-        if load_api_keys().get("asterisk_enabled"):
+        if load_api_keys().get("asterisk_enabled") is True and CALL_MANAGER.is_ringing(res["call_id"]):
             ari_attempted = True
             from core.asterisk_bridge import ARI_CLIENT
             ari_res = ARI_CLIENT.originate_to_mobile(
@@ -442,6 +568,8 @@ def notify_by_call(event_type: str = "verified_alerts", reason: str = "AYAT noti
             )
             res["asterisk_ari"] = ari_res
             ari_ok = bool(ari_res.get("ok"))
+            if ari_ok and ari_res.get("channel_id"):
+                CALL_MANAGER.attach_channel(res["call_id"], ari_res["channel_id"])
     except Exception as exc:
         res["asterisk_ari"] = {"ok": False, "error": str(exc)}
 
@@ -454,15 +582,10 @@ def notify_by_call(event_type: str = "verified_alerts", reason: str = "AYAT noti
         res["livekit"] = {"configured": False, "error": str(exc)}
 
     # Automatic ntfy push fallback when Asterisk is offline/failed or emergency
-    if (ari_attempted and not ari_ok) or is_emergency or not res.get("ok"):
-        try:
-            from core.ntfy_notifier import is_ntfy_configured, send_ntfy
-            if is_ntfy_configured():
-                res["ntfy_fallback"] = send_ntfy(
-                    title=f"AYAT · {event_type.replace('_', ' ').title()}",
-                    message=reason,
-                    priority="urgent" if is_emergency else "high",
-                )
-        except Exception as exc:
-            res["ntfy_fallback"] = {"ok": False, "error": str(exc)}
+    if (ari_attempted and not ari_ok) or is_emergency:
+        alert = CALL_MANAGER.take_alert(res["call_id"])
+        if alert:
+            fallback = _push_alert(*alert)
+            if fallback is not None:
+                res["ntfy_fallback"] = fallback
     return res

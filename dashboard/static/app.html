@@ -121,7 +121,7 @@
     @keyframes mic-pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.65;transform:scale(0.97)} }
 
     /* ── TOAST ── */
-    #toast {
+    #toast { z-index:1001;
       position:fixed; top:66px; left:50%; transform:translateX(-50%) translateY(-8px);
       background:rgba(34,197,94,0.16); border:1px solid rgba(34,197,94,0.4);
       color:var(--green); font-size:12px; font-weight:700; letter-spacing:1px;
@@ -215,6 +215,9 @@
     }
     .pcs-hangup { background:#ef4444; }
     .pcs-answer { background:#10b981; color:#04120c; }
+    #pcs-incoming-controls button {display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:22px; gap:3px}
+    #pcs-incoming-controls small {font-size:12px;font-weight:700}
+    #pcs-status {overflow-wrap:anywhere;max-width:90vw;max-height:18vh;overflow:auto}
   </style>
 </head>
 <body>
@@ -222,7 +225,7 @@
   <div id="phone-call-screen">
     <div class="pcs-top">
       <button class="pcs-min" onclick="minimizeCallScreen()">⌄ Chat</button>
-      <span class="pcs-badge" id="pcs-quality">🔒 END-TO-END CALL</span>
+      <span class="pcs-badge" id="pcs-quality">VOICE CALL</span>
       <button class="pcs-min" onclick="callEmergencyStop()" style="color:#fbbf24">🛑 Stop</button>
     </div>
     <div class="pcs-center">
@@ -255,8 +258,8 @@
     </div>
     <div class="pcs-controls" id="pcs-incoming-controls" style="display:none">
       <div class="pcs-row-end">
-        <button class="pcs-hangup" onclick="callReject()" title="Decline">📵</button>
-        <button class="pcs-answer" onclick="callAccept()" title="Answer">📞</button>
+        <button class="pcs-hangup" onclick="callReject()" title="Decline">📵<small>Decline</small></button>
+        <button class="pcs-answer" onclick="callAccept()" title="Answer">📞<small>Answer</small></button>
       </div>
     </div>
   </div>
@@ -289,7 +292,7 @@
     <button class="c-btn" id="btn-spk" onclick="callToggleSpeaker()" style="display:none">🔊 Speaker</button>
     <button class="c-btn end" id="btn-end" onclick="callHangup()" style="display:none">📵 End</button>
     <button class="c-btn warn" onclick="callEmergencyStop()" title="Immediate privacy kill">🛑 Stop</button>
-    <button class="c-btn" onclick="enableCallPush()" title="Opt-in call alerts">🔔</button>
+    <button class="c-btn" onclick="enableCallPush()" title="Opt-in call alerts">🔔 Enable ringing</button>
   </div>
   <main id="feed"></main>
   <footer>
@@ -400,10 +403,7 @@
     ws.onopen    = async () => {
       sys('Remote session active.');
       toast('Connected to AYAT');
-      try {
-        const r = await _authFetch('/api/call/state');
-        if (r.ok) _renderCallUI(await r.json());
-      } catch (_) {}
+      await refreshCall();
     };
     ws.onclose   = () => sys('Connection lost — refresh to reconnect.');
     ws.onerror   = () => sys('Connection error.');
@@ -758,6 +758,7 @@
     let _callWs = null, _callCtx = null, _callMic = null, _callNode = null, _callGain = null;
     let _callToken = '', _callState = 'IDLE', _callSpeaker = true, _callMinimized = false;
     let _playCursor = 0, _activeSources = [], _ringTimer = null, _toneCtx = null;
+    let _callId = null, _revision = 0, _busy = false, _notice = null, _ringKind = '';
     let _localDurSec = 0, _durTimer = null, _lastCallId = '';
 
     function _fmtDur(sec) {
@@ -769,7 +770,7 @@
     function _playTone(freq1, freq2, ms) {
       try {
         const c = _toneCtx || (_toneCtx = new (window.AudioContext || window.webkitAudioContext)());
-        if (c.state === 'suspended') c.resume();
+        if (c.state === 'suspended') { c.resume().catch(() => {}); return; }
         const g = c.createGain();
         g.gain.setValueAtTime(0.06, c.currentTime);
         g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + ms / 1000);
@@ -783,11 +784,13 @@
     }
 
     function _startRingtone(kind) {
-      if (_ringTimer) return;
+      if (_ringTimer && kind === _ringKind) return;
+      _stopRingtone();
+      _ringKind = kind;
       const playBurst = () => {
         if (kind === 'incoming') {
           _playTone(523.25, 659.25, 220);
-          setTimeout(() => _playTone(659.25, 783.99, 280), 260);
+          setTimeout(() => _ringKind === 'incoming' && _playTone(659.25, 783.99, 280), 260);
           if (navigator.vibrate) navigator.vibrate([350, 180, 350]);
         } else {
           _playTone(425, 450, 450);
@@ -798,6 +801,9 @@
     }
 
     function _stopRingtone() {
+      if (!_ringTimer) return;
+      _ringKind = '';
+      _notice?.close(); _notice = null;
       if (_ringTimer) { clearInterval(_ringTimer); _ringTimer = null; }
       if (navigator.vibrate) try { navigator.vibrate(0); } catch (_) {}
     }
@@ -833,6 +839,14 @@
 
     function _renderCallUI(snap) {
       if (!snap || !snap.state) return;
+      ++_revision;
+      if (_callId && _callId !== snap.call_id) _teardownCallAudio();
+      _callId = snap.call_id;
+      if (snap.state === 'MISSED') toast('Missed call from AYAT');
+      if (snap.on_hold || snap.state === 'RECONNECTING') _cancelPlayback();
+      if (_callMic) _callMic.getAudioTracks().forEach(t => t.enabled = snap.state === 'ACTIVE' && _callWs?.readyState === 1);
+      micBtn.disabled = !!_callId;
+      if (_callId && _micStm) _stopVoice();
       const prev = _callState;
       _callState = snap.state;
       if (snap.call_id && snap.call_id !== _lastCallId) {
@@ -854,7 +868,7 @@
         document.getElementById('inc-reason').textContent = snap.reason || 'AYAT is calling you';
         _startRingtone('incoming');
         if (window.Notification && Notification.permission === 'granted' && prev !== 'RINGING') {
-          try { new Notification('AYAT is calling', { body: snap.reason || 'Tap to answer' }); } catch (_) {}
+          try { _notice = new Notification('AYAT is calling', { tag:'ayat-call', body:'Open AYAT to answer' }); } catch (_) {}
         }
       } else if (['DIALING', 'CONNECTING'].includes(snap.state)) {
         _startRingtone('dialing');
@@ -876,9 +890,9 @@
       const pcsStatus = document.getElementById('pcs-status');
       const pcsAct = document.getElementById('pcs-active-controls');
       const pcsInc = document.getElementById('pcs-incoming-controls');
-      if (ringing || (active && !_callMinimized)) {
+      if ((ringing || active) && !_callMinimized) {
         pcs.classList.add('show');
-      } else if (!active && !ringing) {
+      } else {
         pcs.classList.remove('show');
       }
       if (ringing) {
@@ -915,7 +929,7 @@
       document.getElementById('pcs-hold').classList.toggle('on', !!snap.on_hold);
       document.getElementById('pcs-hold-lbl').textContent = snap.on_hold ? 'Resume' : 'Hold';
 
-      if (['IDLE','ENDED','MISSED','FAILED'].includes(snap.state) && _callWs) {
+      if (['IDLE','ENDED','MISSED','FAILED'].includes(snap.state)) {
         _teardownCallAudio();
       }
     }
@@ -934,7 +948,7 @@
     }
 
     function _playOutboundPcm24k(buf) {
-      if (!_callCtx || _callState === 'ON_HOLD') return;
+      if (!_callCtx || !['ACTIVE','MUTED'].includes(_callState)) return;
       const i16 = new Int16Array(buf);
       if (!i16.length) return;
       const f32 = new Float32Array(i16.length);
@@ -961,17 +975,8 @@
       };
     }
 
-    async function _startCallAudio() {
-      if (_callWs) return;
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        toast('Mic requires HTTPS / secure context');
-        return;
-      }
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-      });
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
-      await ctx.resume();
+    function _startCallAudio(stream, ctx) {
+      const cid = _callId;
       const outGain = ctx.createGain();
       outGain.gain.value = _callSpeaker ? 1.0 : 0.35;
       outGain.connect(ctx.destination);
@@ -987,85 +992,108 @@
       ws.binaryType = 'arraybuffer';
 
       ws.onopen = async () => {
-        const src = ctx.createMediaStreamSource(stream);
-        const rate = ctx.sampleRate;
-        if (ctx.audioWorklet) {
-          // Continuous fractional resampler + exact 20ms (320-sample @ 16kHz) batcher
-          const code = `class AyatCallProc extends AudioWorkletProcessor {
-            constructor(opts) {
-              super();
-              const inRate = (opts && opts.processorOptions && opts.processorOptions.inRate) || sampleRate || 48000;
-              this.step = inRate / 16000.0;
-              this.phase = 0.0;
-              this.prev = 0.0;
-              this.hasPrev = false;
-              this.out = new Int16Array(320);
-              this.outLen = 0;
-            }
-            process(inputs) {
-              const ch = inputs[0] && inputs[0][0];
-              if (!ch || !ch.length) return true;
-              const n = ch.length;
-              let idx0, idx1, frac, s0, s1;
-              while (this.phase < n - 1) {
-                if (this.phase < 0 && this.hasPrev) {
-                  s0 = this.prev;
-                  s1 = ch[0];
-                  frac = this.phase + 1.0;
-                } else {
-                  idx0 = Math.max(0, Math.floor(this.phase));
-                  idx1 = Math.min(n - 1, idx0 + 1);
-                  frac = this.phase - idx0;
-                  s0 = ch[idx0];
-                  s1 = ch[idx1];
-                }
-                const val = s0 + (s1 - s0) * frac;
-                this.out[this.outLen++] = Math.max(-32768, Math.min(32767, Math.round(val * 32767)));
-                if (this.outLen === 320) {
-                  this.port.postMessage(this.out.buffer.slice(0));
-                  this.outLen = 0;
-                }
-                this.phase += this.step;
+        try {
+          const src = ctx.createMediaStreamSource(stream);
+          const rate = ctx.sampleRate;
+          stream.getTracks().forEach(t => t.enabled = _callState === 'ACTIVE');
+          if (ctx.audioWorklet) {
+            // Continuous fractional resampler + exact 20ms (320-sample @ 16kHz) batcher
+            // Prevents 375 pkt/s overflow and eliminates cumulative timing drift.
+            const code = `class AyatCallProc extends AudioWorkletProcessor {
+              constructor(opts) {
+                super();
+                const inRate = (opts && opts.processorOptions && opts.processorOptions.inRate) || sampleRate || 48000;
+                this.step = inRate / 16000.0;
+                this.phase = 0.0;
+                this.prev = 0.0;
+                this.hasPrev = false;
+                this.out = new Int16Array(320);
+                this.outLen = 0;
               }
-              this.phase -= n;
-              this.prev = ch[n - 1];
-              this.hasPrev = true;
-              return true;
-            }
-          } registerProcessor('ayat-call-proc', AyatCallProc);`;
-          const blob = new Blob([code], { type: 'application/javascript' });
-          await ctx.audioWorklet.addModule(URL.createObjectURL(blob));
-          const node = new AudioWorkletNode(ctx, 'ayat-call-proc', { processorOptions: { inRate: rate } });
-          node.port.onmessage = (e) => {
-            if (ws.readyState === 1 && _callState === 'ACTIVE') {
-              ws.send(e.data);
-            }
-          };
-          src.connect(node);
-          node.connect(micSink);
-          _callNode = node;
-        } else {
-          const sp = ctx.createScriptProcessor(2048, 1, 1);
-          sp.onaudioprocess = (e) => {
-            if (ws.readyState === 1 && _callState === 'ACTIVE') {
-              ws.send(_f32toPcm16(e.inputBuffer.getChannelData(0), rate));
-            }
-          };
-          src.connect(sp); sp.connect(micSink);
-          _callNode = sp;
+              process(inputs) {
+                const ch = inputs[0] && inputs[0][0];
+                if (!ch || !ch.length) return true;
+                const n = ch.length;
+                let idx0, idx1, frac, s0, s1;
+                while (this.phase < n - 1) {
+                  if (this.phase < 0 && this.hasPrev) {
+                    s0 = this.prev;
+                    s1 = ch[0];
+                    frac = this.phase + 1.0;
+                  } else {
+                    idx0 = Math.max(0, Math.floor(this.phase));
+                    idx1 = Math.min(n - 1, idx0 + 1);
+                    frac = this.phase - idx0;
+                    s0 = ch[idx0];
+                    s1 = ch[idx1];
+                  }
+                  const val = s0 + (s1 - s0) * frac;
+                  this.out[this.outLen++] = Math.max(-32768, Math.min(32767, Math.round(val * 32767)));
+                  if (this.outLen === 320) {
+                    this.port.postMessage(this.out.buffer.slice(0));
+                    this.outLen = 0;
+                  }
+                  this.phase += this.step;
+                }
+                this.phase -= n;
+                this.prev = ch[n - 1];
+                this.hasPrev = true;
+                return true;
+              }
+            } registerProcessor('ayat-call-proc', AyatCallProc);`;
+            const blob = new Blob([code], { type: 'application/javascript' });
+            const moduleURL = URL.createObjectURL(blob);
+            try { await ctx.audioWorklet.addModule(moduleURL); }
+            finally { URL.revokeObjectURL(moduleURL); }
+            if (ws !== _callWs) return;
+            const node = new AudioWorkletNode(ctx, 'ayat-call-proc', { processorOptions: { inRate: rate } });
+            node.port.onmessage = (e) => {
+              if (ws.readyState === 1 && _callState === 'ACTIVE') {
+                ws.send(e.data);
+              }
+            };
+            src.connect(node);
+            node.connect(micSink);
+            _callNode = node;
+          } else {
+            const sp = ctx.createScriptProcessor(2048, 1, 1);
+            sp.onaudioprocess = (e) => {
+              if (ws.readyState === 1 && _callState === 'ACTIVE') {
+                ws.send(_f32toPcm16(e.inputBuffer.getChannelData(0), rate));
+              }
+            };
+            src.connect(sp); sp.connect(micSink);
+            _callNode = sp;
+          }
+          toast('📞 Call connected');
+        } catch (_) {
+          if (ws === _callWs) { toast('Audio unavailable'); await callHangup(); }
         }
-        toast('📞 Call Connected');
       };
 
       ws.onmessage = (ev) => {
-        if (ev.data instanceof ArrayBuffer) _playOutboundPcm24k(ev.data);
+        if (ws === _callWs && ev.data instanceof ArrayBuffer) _playOutboundPcm24k(ev.data);
       };
-      ws.onclose = () => {
-        const shouldRetry = ['ACTIVE', 'MUTED', 'RECONNECTING'].includes(_callState);
-        _teardownCallAudio();
-        if (shouldRetry) setTimeout(() => _startCallAudio().catch(() => {}), 1200);
+      ws.onclose = async () => {
+        if (_callWs !== ws) return;
+        _callNode?.disconnect(); _callNode = null;
+        _callGain?.disconnect(); _callGain = null; micSink.disconnect();
+        _cancelPlayback();
+        stream.getTracks().forEach(t => t.enabled = false);
+        for (const delay of [400, 900, 1800, 3000]) {
+          await new Promise(resolve => setTimeout(resolve, delay));
+          if (_callWs !== ws || _callId !== cid) return;
+          try {
+            const r = await _authFetch('/api/call/reconnect', {method:'POST', headers:{'X-Call-ID':cid}});
+            const d = await r.json();
+            if (!d.ok || _callWs !== ws || _callId !== cid) continue;
+            _callToken = d.call_token;
+            _startCallAudio(stream, ctx);
+            return;
+          } catch (_) {}
+        }
+        if (_callWs === ws) { _teardownCallAudio(); toast('Call disconnected'); }
       };
-      ws.onerror = () => _teardownCallAudio();
 
       _callWs = ws; _callCtx = ctx; _callMic = stream;
     }
@@ -1079,31 +1107,46 @@
       if (_callWs)   { const w = _callWs; _callWs = null; if (w.readyState < 2) w.close(); }
     }
 
-    async function callStart(video) {
-      const r = await _authFetch('/api/call/start', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ direction: 'incoming', reason: video ? 'Video call' : 'Voice call', video: !!video })
-      });
-      const d = await r.json();
-      if (!d.ok) { toast(d.error || 'Call busy'); return; }
-      _callToken = d.call_token || '';
-      _callMinimized = false;
-      _renderCallUI(d.snapshot);
-      await _startCallAudio();
-    }
+    function callStart(video) { return _joinCall(false,video); }
+    function callAccept() { return _joinCall(true,false); }
 
-    async function callAccept() {
-      _stopRingtone();
-      const r = await _authFetch('/api/call/accept', { method: 'POST' });
-      const d = await r.json();
-      _callMinimized = false;
-      _renderCallUI(d.snapshot);
-      await _startCallAudio();
+    async function _joinCall(answer,video) {
+      if (_busy || _callWs) return;
+      if (!navigator.mediaDevices?.getUserMedia) return toast('Open the HTTPS dashboard to enable audio');
+      _busy = true;
+      const expected = _callId;
+      let ctx, stream, joined;
+      try {
+        ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const ready = ctx.resume();
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}
+        });
+        await ready;
+        if (expected !== _callId || (answer && _callState !== 'RINGING')) return;
+        const options = answer ? {headers:{'X-Call-ID':expected}} : {
+          headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({direction:'incoming',reason:video?'Video call':'Voice call',video:!!video})
+        };
+        const r = await _authFetch('/api/call/' + (answer?'accept':'start'), {method:'POST', ...options});
+        const d = await r.json();
+        if (!d.ok) return toast(d.error || 'Call unavailable');
+        joined = d.snapshot.call_id;
+        _callToken = d.call_token;
+        _renderCallUI(d.snapshot);
+        _startCallAudio(stream,ctx);
+      } catch (e) {
+        toast(e.name === 'NotAllowedError' ? 'Allow microphone access to answer' : 'Unable to connect audio');
+        if (joined && joined === _callId) await callHangup();
+      } finally {
+        if (_callMic !== stream) stream?.getTracks().forEach(t => t.stop());
+        if (_callCtx !== ctx) ctx?.close();
+        _busy = false;
+      }
     }
 
     async function callReject() {
-      _stopRingtone();
-      const r = await _authFetch('/api/call/reject', { method: 'POST' });
+      const r = await _authFetch('/api/call/reject', { method: 'POST', headers:{'X-Call-ID':_callId} });
       _renderCallUI((await r.json()).snapshot);
     }
 
@@ -1125,16 +1168,16 @@
       if (_callGain && _callCtx) {
         _callGain.gain.setValueAtTime(_callSpeaker ? 1.0 : 0.35, _callCtx.currentTime);
       }
-      document.getElementById('btn-spk').textContent = _callSpeaker ? '🔊 Speaker' : '🔈 Earpiece';
+      document.getElementById('btn-spk').textContent = _callSpeaker ? '🔊 Speaker' : '🔈 Low volume';
       document.getElementById('pcs-spk').classList.toggle('on', _callSpeaker);
-      document.getElementById('pcs-spk-lbl').textContent = _callSpeaker ? 'Speaker' : 'Earpiece';
-      toast(_callSpeaker ? '🔊 Speaker mode' : '🔈 Earpiece mode');
+      document.getElementById('pcs-spk-lbl').textContent = _callSpeaker ? 'Speaker' : 'Low volume';
+      toast(_callSpeaker ? '🔊 Speaker mode' : '🔈 Low volume mode');
     }
 
     async function callHangup() {
       _stopRingtone();
       _teardownCallAudio();
-      const r = await _authFetch('/api/call/hangup', { method: 'POST' });
+      const r = await _authFetch('/api/call/hangup', { method: 'POST', headers:{'X-Call-ID':_callId} });
       _renderCallUI((await r.json()).snapshot);
     }
 
@@ -1147,9 +1190,10 @@
     }
 
     async function enableCallPush() {
-      if (!('Notification' in window)) { toast('Notifications unsupported'); return; }
-      const p = await Notification.requestPermission();
-      toast(p === 'granted' ? '🔔 Call alerts enabled' : 'Notifications denied');
+      _toneCtx ||= new (window.AudioContext || window.webkitAudioContext)();
+      await _toneCtx.resume();
+      toast('Ringtone enabled while this page stays open');
+      if (window.Notification?.permission === 'default') Notification.requestPermission().catch(() => {});
     }
 
     document.getElementById('call-bar').addEventListener('click', (e) => {
@@ -1158,12 +1202,31 @@
       }
     });
 
-    setInterval(async () => {
+    async function refreshCall() {
+      const version = _revision;
       try {
-        const r = await _authFetch('/api/call/state');
-        if (r.ok) _renderCallUI(await r.json());
+        const r = await _authFetch('/api/call/state',{cache:'no-store'});
+        if (!r.ok) return;
+        const snap = await r.json();
+        if (version === _revision) _renderCallUI(snap);
       } catch (_) {}
-    }, 2000);
+    }
+
+    // Live events normally drive the UI. Poll quickly only when the event socket drops.
+    let refreshTimer;
+    function scheduleRefresh() {
+      clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(async () => {
+        await refreshCall();
+        scheduleRefresh();
+      }, ws.readyState === WebSocket.OPEN ? 30000 : 2000);
+    }
+    ws.addEventListener('open', scheduleRefresh);
+    ws.addEventListener('close', scheduleRefresh);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) refreshCall();
+    });
+    scheduleRefresh();
   </script>
 </body>
 </html>

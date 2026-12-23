@@ -39,7 +39,7 @@ try:
 except Exception:
     np = None  # type: ignore
 
-from memory.config_manager import load_api_keys, save_api_keys
+from memory.config_manager import load_api_keys
 
 log = logging.getLogger("ayat.asterisk")
 
@@ -122,6 +122,7 @@ class AudioSocketServer:
         self._running = False
         self._active_writer: asyncio.StreamWriter | None = None
         self._active_uuid: str = ""
+        self.active_call_id = None
         self._outbound_q: asyncio.Queue[bytes] | None = None
         self._inbound_cb: Callable[[bytes], None] | None = None
         self._dtmf_cb: Callable[[str], None] | None = None
@@ -170,7 +171,7 @@ class AudioSocketServer:
         if not pcm24k or not self._loop or not self._outbound_q or not self._active_writer:
             return
         from core.call_manager import CALL_MANAGER
-        if not CALL_MANAGER.can_send_outbound_audio():
+        if not CALL_MANAGER.owns_call(self.active_call_id) or not CALL_MANAGER.can_send_outbound_audio():
             return
         pcm8k = resample_pcm16(pcm24k, 24000, 8000)
         if not pcm8k:
@@ -181,7 +182,7 @@ class AudioSocketServer:
             if len(chunk) < 320:
                 chunk = chunk + b"\x00" * (320 - len(chunk))
             try:
-                self._loop.call_soon_threadsafe(self._enqueue_frame, chunk)
+                self._loop.call_soon_threadsafe(self._enqueue_frame, chunk, self.active_call_id)
             except Exception:
                 break
 
@@ -194,8 +195,8 @@ class AudioSocketServer:
         except Exception:
             pass
 
-    def _enqueue_frame(self, chunk_8k: bytes) -> None:
-        if not self._outbound_q:
+    def _enqueue_frame(self, chunk_8k: bytes, cid: str) -> None:
+        if not self._outbound_q or cid != self.active_call_id:
             return
         if self._outbound_q.full():
             try:
@@ -246,7 +247,7 @@ class AudioSocketServer:
     async def _handle_client(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
-        from core.call_manager import CALL_MANAGER, CallState
+        from core.call_manager import CALL_MANAGER
 
         peer = writer.get_extra_info("peername")
         peer_ip = str(peer[0]) if isinstance(peer, tuple) and peer else ""
@@ -260,25 +261,37 @@ class AudioSocketServer:
         except Exception:
             writer.close()
             return
-        log.info("AudioSocket connected from %s", peer)
+        # Wait for the PBX handshake before changing the call state.
+        try:
+            first = await asyncio.wait_for(read_audiosocket_frame(reader), 3)
+        except (asyncio.TimeoutError, OSError, EOFError):
+            first = None
+        if not first or first[0] != KIND_UUID or len(first[1]) != 16 or self._active_writer:
+            writer.close()
+            return
+        cid = CALL_MANAGER.connect_sip()
+        if not cid:
+            writer.close()
+            return
+        self.active_call_id = cid
+        self._active_uuid = str(uuid.UUID(bytes=first[1]))
         self._active_writer = writer
         self._drain_outbound()
         self._dtmf_buffer.clear()
-
-        # Transition CallManager into ACTIVE if not already active
-        snap = CALL_MANAGER.snapshot()
-        if snap["state"] == CallState.IDLE.value:
-            CALL_MANAGER.start_call("incoming", "Linphone SIP Call", peer="linphone_1002")
-            CALL_MANAGER.mark_connected()
-        elif snap["state"] in {CallState.DIALING.value, CallState.RINGING.value, CallState.CONNECTING.value}:
-            CALL_MANAGER.accept_call()
-            CALL_MANAGER.mark_connected()
 
         async def _sender() -> None:
             assert self._outbound_q is not None
             try:
                 while self._active_writer is writer:
-                    chunk_8k = await self._outbound_q.get()
+                    if not CALL_MANAGER.owns_call(cid):
+                        writer.close()
+                        return
+                    try:
+                        chunk_8k = await asyncio.wait_for(self._outbound_q.get(), 1)
+                    except asyncio.TimeoutError:
+                        continue
+                    if not CALL_MANAGER.owns_call(cid):
+                        return
                     if CALL_MANAGER.can_send_outbound_audio():
                         writer.write(pack_audiosocket_frame(KIND_AUDIO_8K, chunk_8k))
                         await writer.drain()
@@ -289,7 +302,7 @@ class AudioSocketServer:
         try:
             while True:
                 frame = await read_audiosocket_frame(reader)
-                if frame is None:
+                if frame is None or not CALL_MANAGER.owns_call(cid):
                     break
                 kind, payload = frame
                 if kind == KIND_HANGUP:
@@ -320,13 +333,13 @@ class AudioSocketServer:
             if self._active_writer is writer:
                 self._active_writer = None
                 self._active_uuid = ""
+                self.active_call_id = None
             try:
                 writer.close()
                 await writer.wait_closed()
             except Exception:
                 pass
-            if CALL_MANAGER.is_active_or_connecting():
-                CALL_MANAGER.hang_up("Linphone SIP call ended")
+            CALL_MANAGER.hang_up("Linphone SIP call ended", call_id=cid)
 
 
 AUDIOSOCKET_SERVER = AudioSocketServer()
@@ -413,10 +426,13 @@ class AsteriskARIClient:
         return {"ok": False, "error": str(res)}
 
     def hangup_active(self) -> dict[str, Any]:
-        if not self.active_channel_id:
+        return self.hangup_channel(self.active_channel_id)
+
+    def hangup_channel(self, channel_id: str) -> dict[str, Any]:
+        if not channel_id:
             return {"ok": False, "error": "No active ARI channel"}
-        ok, res = self._request("DELETE", f"/channels/{self.active_channel_id}")
-        if ok:
+        ok, res = self._request("DELETE", f"/channels/{urllib.parse.quote(channel_id, safe='')}")
+        if ok and self.active_channel_id == channel_id:
             self.active_channel_id = ""
         return {"ok": ok, "detail": res}
 
@@ -457,14 +473,8 @@ def setup_asterisk_config(enable: bool = True) -> dict[str, Any]:
     if not cfg.get("ntfy_topic"):
         updates["ntfy_topic"] = f"ayat-tarik-{secrets.token_hex(6)}"
     if updates:
-        api_file = BASE_DIR / "config" / "api_keys.json"
-        api_file.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            existing = json.loads(api_file.read_text(encoding="utf-8")) if api_file.exists() else {}
-        except Exception:
-            existing = {}
-        existing.update(updates)
-        api_file.write_text(json.dumps(existing, indent=2), encoding="utf-8")
+        from memory.config_manager import update_config_values
+        update_config_values(updates)
         cfg = load_api_keys()
 
     ari_user = str(cfg.get("asterisk_user"))

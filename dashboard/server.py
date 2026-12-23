@@ -847,14 +847,15 @@ class DashboardServer:
             pass
         if not self._call_clients:
             return
+        cid = CALL_MANAGER.snapshot()["call_id"]
         loop = self._srv_loop
         def _put():
             try:
-                self._phone_outbound_queue.put_nowait(pcm_bytes)
+                self._phone_outbound_queue.put_nowait((cid, pcm_bytes))
             except asyncio.QueueFull:
                 try:
                     self._phone_outbound_queue.get_nowait()
-                    self._phone_outbound_queue.put_nowait(pcm_bytes)
+                    self._phone_outbound_queue.put_nowait((cid, pcm_bytes))
                 except Exception:
                     pass
         try:
@@ -870,7 +871,8 @@ class DashboardServer:
     # ── broadcast ────────────────────────────────────────────────────────
 
     async def broadcast(self, msg: dict) -> None:
-        self._history.append(msg)
+        if msg.get("type") != "call_state":
+            self._history.append(msg)
         if len(self._history) > 300:
             self._history = self._history[-300:]
         dead: set[WebSocket] = set()
@@ -1128,22 +1130,34 @@ class DashboardServer:
             if not _valid(tok):
                 await websocket.close(code=4001)
                 return
-            if call_token:
-                ok_ct, _ = CALL_MANAGER.verify_call_token(call_token, consume_nonce=False)
-                if not ok_ct:
-                    await websocket.close(code=4003)
-                    return
+            valid, cid = CALL_MANAGER.verify_call_token(call_token, consume_nonce=True)
+            if not valid or not CALL_MANAGER.owns_call(cid) or self._call_clients:
+                await websocket.close(code=4003)
+                return
             self._srv_loop = asyncio.get_running_loop()
             await websocket.accept()
+            snap = CALL_MANAGER.snapshot()
+            if (self._call_clients or snap["call_id"] != cid or snap["peer"] == "linphone_1002"
+                    or snap["state"] not in ("CONNECTING", "RECONNECTING", "ACTIVE", "MUTED", "ON_HOLD")):
+                await websocket.close(code=4003)
+                return
+            if snap["state"] in ("CONNECTING", "RECONNECTING") and not CALL_MANAGER.mark_connected(cid)["ok"]:
+                await websocket.close(code=4003)
+                return
             self._call_clients.add(websocket)
-            CALL_MANAGER.mark_connected()
             asyncio.create_task(self.broadcast({"type": "call_state", "data": CALL_MANAGER.snapshot()}))
 
             async def _sender():
                 try:
                     while True:
-                        pcm = await self._phone_outbound_queue.get()
-                        if CALL_MANAGER.can_send_outbound_audio():
+                        if not CALL_MANAGER.owns_call(cid) or not _valid(tok):
+                            await websocket.close()
+                            return
+                        try:
+                            queued_id, pcm = await asyncio.wait_for(self._phone_outbound_queue.get(), 1)
+                        except asyncio.TimeoutError:
+                            continue
+                        if queued_id == cid and CALL_MANAGER.owns_call(cid) and CALL_MANAGER.can_send_outbound_audio():
                             await websocket.send_bytes(pcm)
                 except Exception:
                     pass
@@ -1155,11 +1169,13 @@ class DashboardServer:
                     if not _valid(tok):
                         await websocket.close(code=4001)
                         break
+                    if not CALL_MANAGER.owns_call(cid):
+                        break
                     if not CALL_MANAGER.check_audio_frame(data):
                         continue
                     if CALL_MANAGER.can_accept_audio():
                         try:
-                            self._phone_audio_queue.put_nowait({"data": data, "mime_type": "audio/pcm"})
+                            self._phone_audio_queue.put_nowait({"data": data, "mime_type": "audio/pcm", "call_id": cid})
                         except asyncio.QueueFull:
                             pass
             except WebSocketDisconnect:
@@ -1167,8 +1183,8 @@ class DashboardServer:
             finally:
                 send_task.cancel()
                 self._call_clients.discard(websocket)
-                if not self._call_clients and CALL_MANAGER.is_active_or_connecting():
-                    CALL_MANAGER.mark_reconnecting()
+                if not self._call_clients and CALL_MANAGER.owns_call(cid):
+                    CALL_MANAGER.mark_reconnecting(cid)
                     asyncio.create_task(self.broadcast({"type": "call_state", "data": CALL_MANAGER.snapshot()}))
 
         @app.get("/api/call/state")
@@ -1197,16 +1213,27 @@ class DashboardServer:
             if not _auth(req):
                 return JSONResponse({"error": "Unauthorized"}, status_code=401)
             from core.call_manager import CALL_MANAGER
-            res = CALL_MANAGER.accept_call()
+            cid = req.headers.get("x-call-id")
+            res = CALL_MANAGER.accept_call(cid, browser=bool(cid))
             await self.broadcast({"type": "call_state", "data": CALL_MANAGER.snapshot()})
             return JSONResponse(res)
+
+        @app.post("/api/call/reconnect")
+        async def reconnect(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            from core.call_manager import CALL_MANAGER
+            snap = CALL_MANAGER.snapshot()
+            if snap["state"] != "RECONNECTING" or req.headers.get("x-call-id") != snap["call_id"]:
+                return JSONResponse({"error": "Call unavailable"}, status_code=409)
+            return JSONResponse({"ok": True, "call_token": CALL_MANAGER.issue_call_token(snap["call_id"])})
 
         @app.post("/api/call/reject")
         async def call_reject_ep(req: Request):
             if not _auth(req):
                 return JSONResponse({"error": "Unauthorized"}, status_code=401)
             from core.call_manager import CALL_MANAGER
-            res = CALL_MANAGER.reject_call()
+            res = CALL_MANAGER.reject_call(call_id=req.headers.get("x-call-id"))
             await self.broadcast({"type": "call_state", "data": CALL_MANAGER.snapshot()})
             return JSONResponse(res)
 
@@ -1251,7 +1278,7 @@ class DashboardServer:
             if not _auth(req):
                 return JSONResponse({"error": "Unauthorized"}, status_code=401)
             from core.call_manager import CALL_MANAGER
-            res = CALL_MANAGER.hang_up()
+            res = CALL_MANAGER.hang_up(call_id=req.headers.get("x-call-id"))
             await self.broadcast({"type": "call_state", "data": CALL_MANAGER.snapshot()})
             return JSONResponse(res)
 
@@ -1557,9 +1584,10 @@ class DashboardServer:
         try:
             from core.asterisk_bridge import AUDIOSOCKET_SERVER
             def _on_sip_audio(pcm16k: bytes) -> None:
+                cid = AUDIOSOCKET_SERVER.active_call_id
                 def _enq():
                     try:
-                        self._phone_audio_queue.put_nowait({"data": pcm16k, "mime_type": "audio/pcm"})
+                        self._phone_audio_queue.put_nowait({"data": pcm16k, "mime_type": "audio/pcm", "call_id": cid})
                     except asyncio.QueueFull:
                         pass
                 try:

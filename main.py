@@ -1802,8 +1802,8 @@ class JarvisLive:
                 from core.asterisk_bridge import ARI_CLIENT
                 reason = str(args.get("reason") or "Tarik requested call")
                 ev = str(args.get("event_type") or "verified_alerts")
-                cres = notify_by_call(event_type=ev, reason=reason, force=True)
-                ari = ARI_CLIENT.get_status()
+                cres = await asyncio.to_thread(notify_by_call, event_type=ev, reason=reason)
+                ari = await asyncio.to_thread(ARI_CLIENT.get_status) if cres.get("ok") else {}
                 result = json.dumps({
                     "call_result": cres,
                     "linphone_1002_state": ari.get("linphone_1002_state"),
@@ -2022,12 +2022,13 @@ class JarvisLive:
     async def _listen_audio(self):
         print("[JARVIS] 🎤 Mic started")
         loop = asyncio.get_event_loop()
+        from core.call_manager import CALL_MANAGER
         _barge_streak = [0]
 
         def callback(indata, frames, time_info, status):
             # Locked (core/inputlock): this computer's microphone is not
             # listened to at all - not even for the wake word.
-            if inputlock.held():
+            if inputlock.held() or CALL_MANAGER.is_active_or_connecting():
                 return
             # ── Wake-word gate ───────────────────────────────────────────────
             # While asleep, the mic audio NEVER goes to Gemini (nothing is
@@ -2041,7 +2042,7 @@ class JarvisLive:
                 if not is_permitted("mic_enabled"):
                     return
             except Exception:
-                pass
+                return
             if self._wake_enabled and not self._awake:
                 det = self._wake_detector
                 if det is not None:
@@ -2095,7 +2096,7 @@ class JarvisLive:
                 from core.security_hub import is_permitted
                 mic_ok = is_permitted("mic_enabled")
             except Exception:
-                mic_ok = True
+                mic_ok = False
             if not self.ui.muted and not self._phone_active and mic_ok:
                 data = indata.tobytes()
                 def _enqueue_mic(pkt):
@@ -2789,6 +2790,7 @@ class JarvisLive:
 
     async def _relay_phone_audio(self) -> None:
         """Forward phone mic PCM chunks from dashboard queue into the Gemini Live session."""
+        from core.call_manager import CALL_MANAGER
         q = self._dashboard._phone_audio_queue
         while True:
             try:
@@ -2797,18 +2799,21 @@ class JarvisLive:
                 # No audio for 1 s → phone mic inactive, give PC mic back
                 self._phone_active = False
                 continue
+            cid = chunk.pop("call_id", None)
+            if cid or CALL_MANAGER.is_active_or_connecting():
+                if not CALL_MANAGER.owns_call(cid) or not CALL_MANAGER.can_accept_audio():
+                    continue
             self._phone_active = True   # phone is streaming — silence PC mic
             try:
                 from core.security_hub import is_permitted
                 mic_ok = is_permitted("mic_enabled")
             except Exception:
-                mic_ok = True
+                mic_ok = False
             with self._speaking_lock:
                 speaking = self._is_speaking
             if speaking and not self.ui.muted and mic_ok:
                 # Allow real-time barge-in during an active phone call if RMS is clear speech
                 try:
-                    from core.call_manager import CALL_MANAGER
                     if CALL_MANAGER.can_accept_audio() and _pcm_level(np.frombuffer(chunk.get("data", b""), dtype=np.int16)) > 0.22:
                         self.interrupt()
                         speaking = False

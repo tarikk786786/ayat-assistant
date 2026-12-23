@@ -5,6 +5,8 @@ PCM resampling, CallManager integration, config generation, and ntfy fallback.
 from __future__ import annotations
 
 import socket
+import tempfile
+from contextlib import contextmanager
 import sys
 import time
 import uuid
@@ -14,6 +16,25 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+
+@contextmanager
+def isolated_calls():
+    from core import asterisk_bridge as bridge, call_manager as calls
+    from memory import config_manager as config
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        with patch.object(bridge, "BASE_DIR", root), \
+             patch.object(bridge, "ASTERISK_DIR", root / "asterisk"), \
+             patch.object(config, "CONFIG_DIR", root), \
+             patch.object(config, "CONFIG_FILE", root / "api_keys.json"), \
+             patch.object(calls, "CALL_MANAGER", calls.CallManager()), \
+             patch.object(calls, "HISTORY_FILE", root / "calls.json"), \
+             patch.object(calls, "POLICY_FILE", root / "policy.json"), \
+             patch.object(calls, "audit_event"), \
+             patch.object(calls, "is_emergency_stopped", return_value=False), \
+             patch("core.livekit_calling.is_emergency_stopped", return_value=False):
+            yield
 
 
 def test_resampling_and_framing() -> None:
@@ -44,6 +65,7 @@ def test_resampling_and_framing() -> None:
     print("PASS  AudioSocket framing & 8k<->16k<->24k PCM16 resampling")
 
 
+@isolated_calls()
 def test_audiosocket_loopback_and_callmanager() -> None:
     from core.asterisk_bridge import (
         KIND_AUDIO_8K,
@@ -54,7 +76,6 @@ def test_audiosocket_loopback_and_callmanager() -> None:
     )
     from core.call_manager import CALL_MANAGER, CallState
 
-    CALL_MANAGER.emergency_stop()
     srv = AudioSocketServer(host="127.0.0.1", port=0)
     # Bind ephemeral port via a quick probe, then start on that port
     probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -92,11 +113,11 @@ def test_audiosocket_loopback_and_callmanager() -> None:
     print("PASS  AudioSocket TCP loopback <-> CallManager bidirectional 20ms audio")
 
 
+@isolated_calls()
 def test_asterisk_config_and_ntfy_fallback() -> None:
     from core.asterisk_bridge import ASTERISK_DIR, setup_asterisk_config
     from core.call_manager import CALL_MANAGER, notify_by_call
 
-    CALL_MANAGER.emergency_stop()
     res = setup_asterisk_config(enable=False)
     assert res["ok"] is True
     for fname in ("pjsip.conf", "extensions.conf", "ari.conf", "http.conf", "rtp.conf", "install_asterisk_wsl.sh"):
@@ -118,8 +139,6 @@ def test_asterisk_config_and_ntfy_fallback() -> None:
         assert mock_ntfy.called
 
     CALL_MANAGER.hang_up("test cleanup")
-    from core.security_hub import reset_emergency_stop
-    reset_emergency_stop()
     print("PASS  Asterisk config generation & automatic ntfy fallback on ARI failure")
 
 

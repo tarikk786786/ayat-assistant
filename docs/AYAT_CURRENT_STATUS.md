@@ -84,3 +84,11 @@ Verification in a Linux source-audit workspace (not an installed Windows build):
 - Native offscreen Qt: 15 screenshots, six workspaces, four sizes (820×580, 980×700, 1280×720, 1920×1080), 180 section switches in 2.723 s, zero layout issues reported. Widget creation 186.1 ms; process RSS 129.45 to 129.84 MiB during switching. These are isolated Linux UI measurements, not Windows full-runtime benchmarks.
 - Fixed loopback MCP routing through machine proxy, sanitized remote error audit details, and prevented stale connection-verification results after owner disconnect/reconfiguration. Default Connections opens Connected Accounts. No new mandatory runtime dependencies.
 - Quick Doctor warns about sandbox disk space (4.55 GB free). Five dependency warnings in regression run. Live provider accounts, microphone/speaker/camera, Windows hardware and installed executable still require owner-side verification. See [virtual acceptance evidence](AYAT_VIRTUAL_ACCEPTANCE.md).
+
+## Call reliability update based on f9246a6
+
+Mute and hold survive reconnect. A pending call has a one-shot timeout. A busy call request returns before ARI dialing. The desktop mic callback ignores input during the phone session. Browser audio uses call-specific tokens and discards old session frames. A configured ntfy route can receive an unanswered alert once. The voice tool uses proactive policy and reports a requested call separately from delivery.
+
+Verification on Linux with isolated settings and offscreen Qt included AYAT Doctor full (118 tests passed, 242 subtests passed, five warnings, upgrade and priority scripts and critical lint passed), Doctor security, and 12 additional calling, loopback and failure tests. Chromium with a simulated microphone exercised answer, decline, audio in both directions, mute through hold and reconnect, hang-up and browser initiation. The idle browser issued only its initial state request during a six-second connected sample.
+
+No Windows build, human listening, real PBX registration, mobile carrier call, live push delivery or locked-screen phone ringing was verified. Test with an actual paired device before relying on alerts. The browser can be suspended in the background.
