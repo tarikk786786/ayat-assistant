@@ -10,10 +10,8 @@ during that gap is how an assistant hears its own last sentence and answers
 itself. This module lets the tail drop our own voice while still passing a user
 who replies instantly, instead of blanket-muting.
 
-Interrupting mid-sentence by voice is the other thing it can do, and everything
-needed for it is here and tested — but it depends on the listener's room, so it
-stays switched off until it can be tried on real hardware. See the note in
-`_listen_audio` for how little it takes to turn back on.
+The desktop microphone also calls this during playback to detect interruptions.
+Headphones, echo and background noise still need to be tested in the room.
 
 The problem with a level test
 -----------------------------
@@ -100,7 +98,11 @@ def band_energies(pcm, sr: int) -> np.ndarray:
     another, and a projection needs real magnitudes.
     """
     x = np.asarray(pcm, dtype=np.float32)
-    if x.size < 64:
+    # sounddevice.InputStream gives us (frames, 1) for mono. Applying a
+    # 1-D window directly would broadcast to an entire frames x frames array.
+    if x.ndim == 2 and x.shape[1] == 1:
+        x = x[:, 0]
+    if x.ndim != 1 or x.size < 64:
         return np.zeros(len(_BAND_EDGES) - 1, dtype=np.float32)
     x = x - x.mean()
     n = 1 << (int(x.size) - 1).bit_length()          # next power of two

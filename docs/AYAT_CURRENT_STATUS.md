@@ -102,3 +102,9 @@ The memory search now matches eight everyday concepts across scripts. Updated re
 Linux QA with isolated settings and offscreen Qt passed AYAT Doctor full (172 tests, 242 subtests, five warnings, upgrade and priority scripts, critical lint), Doctor security and 12 additional calling tests. The desktop controller and real action registry handled a simulated volume change to zero and blocked commands during sleep, emergency stop and an advisory session.
 
 For “kitne baje hain?” the desktop text handler through an in-memory log took 3.68 ms on first invocation after import, then 0.023 ms median and 0.063 ms p95 across 1,000 warm invocations. Fast chain selection with empty settings took one configuration read, down from five on 964bceb. These isolated measurements exclude app startup, GUI rendering, network, transcription and speech. The release still needs physical Windows device and live account testing. No executable was rebuilt.
+
+## Voice measurement candidate based on 6ba49ca
+
+The [synthetic speech replay](../reports/AYAT_VOICE_REPLAY.md) exposed a microphone shape error and lost follow-up audio after pipeline cancellation. Both were corrected. Interruption detection was 7/16 overall and 7/8 after at least 1.28 seconds. No false stops occurred in eight silent or echo-only controls. Short early interruptions remain unreliable. Exact local command matches were 2/15 with Tiny and 4/15 with Base on generated voices. No Windows, live cloud or human voice result is claimed. Follow the [Windows check](AYAT_VOICE_CHECK.md) before choosing a new model or changing echo thresholds.
+
+Linux checks passed AYAT Doctor full (185 tests, 242 subtests, five warnings, upgrade, priority and lint), Doctor security and 14 separate call and voice checks. One hardware-only check was deselected. A second candidate interruption replay matched the first.

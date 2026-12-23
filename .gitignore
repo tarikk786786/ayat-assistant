@@ -78,3 +78,6 @@ memory/content_calendar.json
 # Private life-intelligence settings and transient SQLite sidecars
 config/ayat_personality.json
 memory/life_context.db-*
+
+# Local audio QA measurements
+tools/voice-results/

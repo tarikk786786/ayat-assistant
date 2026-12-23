@@ -6,7 +6,7 @@
     "core/llm_client.py": "54734db111f162db7fd87b21fceb0176e02e67daece4e755948cbafbb5f72ceb",
     "core/tasks/brain.py": "56641aaf705b4b0c2e2225eff7f88d69e4c7503a1824e45a4e33d341970fcfc5",
     "core/tasks/engine.py": "69743b53efba46fee0fcc8df98926c2ce7a7c3b8d1bef415dc59deaad4dae4d8",
-    "providers/engine_pipeline.py": "36d2f5665ee346611dc2d861b9ffc7625bf1b02a8bdd612cdffa71a051edfe36"
+    "providers/engine_pipeline.py": "adb4574b3fce4b30237ace2a8c48683966fa3509b21b02d6399547d0e9851cb9"
   },
   "note": "Intentional startup legacy-state migration and active Kokoro settings wiring; other protected hashes unchanged.",
   "line_ending_normalized": "lf"

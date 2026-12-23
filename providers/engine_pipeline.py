@@ -427,8 +427,31 @@ class PipelineEngine:
         was already said was heard, and deleting it would make the assistant
         deny having said something the user is replying to.
         """
-        if self._gen and not self._gen.done():
-            self._gen.cancel()
+        if self._closed or self._gen is None:
+            return
+        # A stop can arrive from the UI thread. Cancel and mark the boundary
+        # together on the generation loop, after any already queued audio.
+        job = self._gen
+
+        def stop():
+            if self._closed or self._gen is not job:
+                return
+            if not job.done():
+                job.cancel()
+            # A cancelled _generate never emits turn_end. Playback may also
+            # outlast a finished generator. Release the receiver's discard
+            # flag in either case before the next answer arrives.
+            self._queue.put_nowait(Msg.turn_end())
+
+        loop = job.get_loop()
+        try:
+            current = asyncio.get_running_loop()
+        except RuntimeError:
+            current = None
+        if current is loop:
+            stop()
+        elif not loop.is_closed():
+            loop.call_soon_threadsafe(stop)
 
     # ── generation ───────────────────────────────────────────────────────────
     def _queue_generation(self) -> None:
