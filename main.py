@@ -3138,6 +3138,7 @@ class JarvisLive:
             print(f"[Dashboard] Disabled: {e}")
             self._dashboard = None
 
+        global LIVE_MODEL
         while True:
             _resumed_with = self._resume_handle is not None
             live_model = LIVE_MODEL
@@ -3148,7 +3149,6 @@ class JarvisLive:
                 # Pick the rung to open the conversation on. A model resting
                 # off a quota limit is skipped; the name is published back to
                 # LIVE_MODEL so plugins follow whatever is actually in use.
-                global LIVE_MODEL
                 LIVE_MODEL = _gemini.live_model()
                 live_model = LIVE_MODEL
                 print(f"[JARVIS] Live model: {live_model}")
