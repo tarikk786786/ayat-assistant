@@ -40,3 +40,8 @@ Run native_acceptance with a disposable output directory; the Windows CI workflo
 ## Not yet verified
 
 Physical Windows UI and packaged EXE, real microphone/voice quality/camera, phone pairing, real external OAuth consent and account permissions, live external MCP servers, real message sending and receiving, and full-runtime Windows resource measurements. The isolated UI timing and RSS exclude runtime startup workers. No claim of end-to-end production readiness or reduced installed EXE size.
+
+### Live responsiveness follow-up
+The owner's screenshot shows configured Gemini Live and 86% system RAM (not AYAT process RAM). The repair batches transcript paints, moves slow system telemetry off the UI thread, limits silent model/speech streams and tool loops, distinguishes keepalive from conversational progress, and skips tool schemas for strictly social turns in the alternate pipeline. Startup news remains visible but is not spoken by default; keyword matches do not establish emergency alerts. Gemini Live room filtering defaults to off for direct interaction, and saved preferences remain editable under AYAT Hub → Voice & Communication. Existing explicit settings are preserved.
+
+Validation: 135 tests and 242 subtests passed; targeted Ruff checks and protected brain integrity passed. Native offline Qt test: four window sizes, six workspaces, 16 screenshot checks, 180 workspace switches in 3.109 seconds; process RSS 129.2 to 130.09 MiB, no reported geometry issues. These are Linux sandbox measurements, not Windows or physical speech benchmarks. The configured Gemini account, actual mic, Bluetooth output, and audible quality must be tested on the owner's PC.

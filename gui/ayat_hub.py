@@ -53,6 +53,7 @@ SECTIONS = [
 
 class AyatControlCenter(QWidget):
     closed = pyqtSignal()
+    live_tv_requested = pyqtSignal(str, str)
     _async_sig = pyqtSignal(int, object, str)
     _OW, _OH = 1180, 780
 
@@ -573,9 +574,14 @@ class AyatControlCenter(QWidget):
             p, l = self._page("Voice & Communication (Gemini Live + Kokoro hf_alpha/hf_beta)")
             from core.tts import KOKORO_INDIAN_VOICES, normalize_hinglish_urdu
             from core.voice_guard import get_personality_config, update_personality_config
-            from memory.config_manager import AVAILABLE_VOICES, get_voice, save_voice
+            from memory.config_manager import (AVAILABLE_VOICES, get_voice, save_voice,
+                get_proactive_audio_enabled, save_proactive_audio_enabled)
             cfg = get_personality_config()
             live_voice = QComboBox(); live_voice.addItems(AVAILABLE_VOICES); live_voice.setCurrentText(get_voice())
+            room_filter = QCheckBox("Ignore background conversations (may delay replies)")
+            room_filter.setChecked(get_proactive_audio_enabled())
+            room_filter.setToolTip("Leave off for direct conversation; turn on in a shared room. "
+                                   "Microphone mute and wake-word controls still apply.")
             wake_in = QLabel("Wake phrase: Hey AYAT (fixed by installed wake model)")
             wake_in.setWordWrap(True)
             voice_options = (*KOKORO_INDIAN_VOICES, "hi-IN-SwaraNeural", "ur-IN-GulNeural", "en-IN-NeerjaNeural")
@@ -610,8 +616,10 @@ class AyatControlCenter(QWidget):
                 )
                 changed = (live_voice.currentText() != get_voice()
                            or previous["kokoro_voice"] != k_voice.currentText()
-                           or previous["tts_speed"] != spd)
+                           or previous["tts_speed"] != spd
+                           or room_filter.isChecked() != get_proactive_audio_enabled())
                 save_voice(live_voice.currentText())
+                save_proactive_audio_enabled(room_filter.isChecked())
                 if changed:
                     cb = getattr(self.window(), "on_voice_change", None)
                     if callable(cb):
@@ -671,6 +679,7 @@ class AyatControlCenter(QWidget):
 
             l.addLayout(self._row(QLabel("Gemini Live voice:"), live_voice))
             l.addWidget(wake_in)
+            l.addWidget(room_filter)
             l.addWidget(self._btn("SAVE VOICE SETTINGS", _v_save))
             l.addLayout(self._row(QLabel("Kokoro preview / fallback:"), k_voice, QLabel("Speed:"), k_spd, self._btn("PREVIEW VOICE", _v_preview)))
             l.addLayout(self._row(self._btn("ENROLL 'HEY AYAT' (2.5s MIC)", _v_enroll), self._btn("REFRESH AUDIO", _v_ref), self._btn("EMERGENCY MUTE MIC", _v_mute)))
@@ -829,6 +838,70 @@ class AyatControlCenter(QWidget):
         def _t8():
             # 9. Movies & Entertainment
             p, l = self._page("Movies & Entertainment")
+            from core import live_tv
+            source = QComboBox()
+            for key, (label, _url) in live_tv.SOURCES.items():
+                source.addItem(label, key)
+            source.setObjectName("live_tv_source")
+            query = self._inp("Search live channels (e.g. Odisha, news, Hindi)")
+            query.setObjectName("live_tv_search")
+            channels = QComboBox()
+            channels.setObjectName("live_tv_channels")
+            channels.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            channels.setMinimumContentsLength(12)
+            channels.setEnabled(False)
+            status = self._out(54)
+            status.setMaximumHeight(83)
+            status.setObjectName("live_tv_status")
+            status.setPlainText("Choose a source and load channels. Playback depends on the broadcaster.")
+            rows = []
+
+            def filter_rows():
+                channels.clear()
+                matches = live_tv.filtered_channels(rows, query.text())
+                for row in matches:
+                    channels.addItem(row["title"] + (" · " + row["group"] if row["group"] else ""), row)
+                channels.setEnabled(bool(matches))
+
+            def change_source():
+                rows.clear()
+                filter_rows()
+                status.setPlainText("Load this catalogue to choose a channel.")
+
+            def load():
+                if id(status) in self._inflight:
+                    return
+                selected = source.currentData()
+                rows.clear()
+                filter_rows()
+                def done(result):
+                    if selected != source.currentData():
+                        status.setPlainText("Source changed; load the selected catalogue.")
+                        return
+                    if not result.get("ok"):
+                        status.setPlainText(result.get("error", "Catalogue unavailable"))
+                        return
+                    rows.extend(result["channels"])
+                    filter_rows()
+                    status.setPlainText(f"{len(rows)} listed channels. Search to narrow the first 300 matches. Availability not verified.")
+                self._run_async(status, lambda: live_tv.load_catalog(selected), "Loading catalogue...", on_result=done)
+
+            def play():
+                row = channels.currentData()
+                if not row or not live_tv.public_stream_url(row["url"]):
+                    status.setPlainText("Load a catalogue and choose a valid channel first.")
+                    return
+                status.setPlainText(f"Playback requested: {row['title']}")
+                self.live_tv_requested.emit(row["url"], row["title"])
+
+            source.currentIndexChanged.connect(change_source)
+            query.textChanged.connect(filter_rows)
+            l.addWidget(QLabel("Live TV · Public channels"))
+            l.addLayout(self._row(source, self._btn("LOAD CHANNELS", load)))
+            l.addWidget(query)
+            l.addLayout(self._row(channels, self._btn("PLAY CHANNEL", play)))
+            l.addWidget(status)
+            l.addWidget(QLabel("Movie discovery"))
             mov_in = self._inp("Movie title...")
             o9 = self._out()
             l.addLayout(self._row(

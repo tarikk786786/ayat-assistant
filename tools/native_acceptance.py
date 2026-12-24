@@ -72,13 +72,14 @@ def run(out: Path) -> dict:
             time.sleep(0.01)
 
     # Do not use credentials, boot workers, peripheral probes or remote requests.
+    from core.security_hub import DEFAULT_PERMISSIONS
     with patch.object(MainWindow, "_check_config", return_value=True), \
          patch.object(MainWindow, "_warm_wake_state"), \
          patch.object(MainWindow, "_check_autostart", return_value=False), \
          patch.object(MainWindow, "_poll_apps"), \
          patch.object(MainWindow, "_start_boot"), \
          patch.object(AyatControlCenter, "_run_async"), \
-         patch("core.security_hub.get_permissions", return_value={"mic_enabled": True}):
+         patch("core.security_hub.get_permissions", return_value={**DEFAULT_PERMISSIONS, "mic_enabled": True}):
         start = time.perf_counter()
         win = MainWindow("")
         win.show()
@@ -92,6 +93,10 @@ def run(out: Path) -> dict:
                 widgets = win._workspace_bar.findChildren(QPushButton)
                 label = f"{width}x{height}"
                 for button in widgets:
+                    if button is win._tv_channels_btn:
+                        if button.isVisible():
+                            result["issues"].append("Channels should appear only in TV mode")
+                        continue
                     contained(button, win._workspace_bar, f"{label} {button.text()}")
                     if button.height() < 28:
                         result["issues"].append(f"{label} {button.text()}: click target too short")
@@ -150,6 +155,13 @@ def run(out: Path) -> dict:
             if not win._right_panel.isVisible() or win._left_panel.isVisible():
                 result["issues"].append("TV mode did not retain commands or hide secondary panels")
             capture(win, "tv-focus")
+            contained(win._tv_channels_btn, win._workspace_bar, "TV channels button")
+            win._tv_channels_btn.click()
+            pump()
+            if hub._nav.currentRow() != 8 or not hub.isVisible():
+                result["issues"].append("TV channels did not open the existing entertainment section")
+            capture(win, "tv-channels")
+            hub._close()
             win._tv_btn.click()
             pump()
             hub = win._ayat_hub_overlay
