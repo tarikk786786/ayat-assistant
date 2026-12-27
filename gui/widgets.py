@@ -114,7 +114,7 @@ class LogWidget(QTextEdit):
     Every line still arrives as the plain "Speaker: text" string it always has
     — through append_log, from any thread — so nothing that writes to the log
     or listens to it changes. What changed is the reading: the speaker becomes
-    a small label with the time beside it, and the words are typed out beneath
+    a small label with the time beside it, and complete phrases appear beneath
     in the speaker's colour."""
 
     _sig = pyqtSignal(str)
@@ -139,24 +139,25 @@ class LogWidget(QTextEdit):
                 selection-background-color: {C.PRI_GHO};
             }}
         """ + scroll_css())
-        self._queue: list[str] = []
-        self._typing  = False
-        self._text    = ""
-        self._pos     = 0
-        self._tag     = "sys"
-        self._fmt     = QTextCharFormat()
+        from collections import deque
+        self._queue = deque()
+        self._dropped = 0
         self._ai_name_lc = "ayat"     # updated when assistant name changes
         self._tmr = QTimer(self)
-        self._tmr.timeout.connect(self._step)
+        self._tmr.setInterval(16)
+        self._tmr.timeout.connect(self._flush_logs)
         self._sig.connect(self._enqueue)
 
     def append_log(self, text: str):
         self._sig.emit(text)
 
     def _enqueue(self, text: str):
-        self._queue.append(text)
-        if not self._typing:
-            self._next()
+        if len(self._queue) >= 256:
+            self._queue.popleft()
+            self._dropped += 1
+        self._queue.append(text[:24000])
+        if not self._tmr.isActive():
+            self._tmr.start()
 
     def _split(self, text: str) -> tuple[str, str, str]:
         """(tag, label, words) for one log line."""
@@ -186,17 +187,9 @@ class LogWidget(QTextEdit):
             "sys":  (qcol(C.TEXT_DIM), qcol(C.TEXT_MED)),
         }.get(tag, (qcol(C.TEXT_DIM), qcol(C.TEXT)))
 
-    def _next(self):
-        if not self._queue:
-            self._typing = False
-            return
-        self._typing = True
-        tag, label, words = self._split(self._queue.pop(0))
-        self._tag, self._text, self._pos = tag, words, 0
+    def _append_entry(self, cur, text: str):
+        tag, label, words = self._split(text)
         label_col, text_col = self._colours(tag)
-
-        cur = self.textCursor()
-        cur.movePosition(cur.MoveOperation.End)
         head = QTextBlockFormat()
         if self.document().isEmpty():
             cur.setBlockFormat(head)
@@ -214,24 +207,33 @@ class LogWidget(QTextEdit):
         body = QTextBlockFormat()
         body.setTopMargin(1)
         cur.insertBlock(body)
-        self._fmt = QTextCharFormat()
-        self._fmt.setFont(px_font(13))
-        self._fmt.setForeground(QBrush(text_col))
-        self.setTextCursor(cur)
-        self.ensureCursorVisible()
-        self._tmr.start(6)
+        fmt = QTextCharFormat()
+        fmt.setFont(px_font(13))
+        fmt.setForeground(QBrush(text_col))
+        cur.insertText(words, fmt)
 
-    def _step(self):
-        if self._pos < len(self._text):
-            cur = self.textCursor()
-            cur.movePosition(cur.MoveOperation.End)
-            cur.insertText(self._text[self._pos], self._fmt)
+    def _flush_logs(self):
+        # Render complete transcript lines, not one glyph per 6 ms timer.
+        # Apply at most eight entries per GUI tick and scroll only once.
+        cur = self.textCursor()
+        cur.movePosition(cur.MoveOperation.End)
+        scrollbar = self.verticalScrollBar()
+        follow = scrollbar.maximum() - scrollbar.value() <= 8
+        cur.beginEditBlock()
+        try:
+            if self._dropped:
+                self._append_entry(cur, f"SYS: {self._dropped} older pending log entries omitted.")
+                self._dropped = 0
+            for _ in range(min(8, len(self._queue))):
+                self._append_entry(cur, self._queue.popleft())
+        finally:
+            cur.endEditBlock()
+        if follow:
             self.setTextCursor(cur)
             self.ensureCursorVisible()
-            self._pos += 1
-        else:
+        if not self._queue:
             self._tmr.stop()
-            QTimer.singleShot(20, self._next)
+
 
 _FILE_ICONS = {
     "image":   ("🖼", "#00d4ff"), "video":   ("🎬", "#ff6b00"),

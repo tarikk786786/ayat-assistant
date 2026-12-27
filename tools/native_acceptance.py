@@ -72,12 +72,16 @@ def run(out: Path) -> dict:
             time.sleep(0.01)
 
     # Do not use credentials, boot workers, peripheral probes or remote requests.
+    def report_panel_error(*args, **kwargs):
+        result["issues"].append("Control Center logged a panel exception")
+
     with patch.object(MainWindow, "_check_config", return_value=True), \
          patch.object(MainWindow, "_warm_wake_state"), \
          patch.object(MainWindow, "_check_autostart", return_value=False), \
          patch.object(MainWindow, "_poll_apps"), \
          patch.object(MainWindow, "_start_boot"), \
          patch.object(AyatControlCenter, "_run_async"), \
+         patch("gui.ayat_hub.log.exception", side_effect=report_panel_error), \
          patch("core.security_hub.get_permissions", return_value={"mic_enabled": True}):
         start = time.perf_counter()
         win = MainWindow("")
@@ -92,9 +96,16 @@ def run(out: Path) -> dict:
                 widgets = win._workspace_bar.findChildren(QPushButton)
                 label = f"{width}x{height}"
                 for button in widgets:
+                    if button is win._tv_channels_btn:
+                        if button.isVisible():
+                            result["issues"].append("Channels should appear only in TV mode")
+                        continue
                     contained(button, win._workspace_bar, f"{label} {button.text()}")
                     if button.height() < 28:
                         result["issues"].append(f"{label} {button.text()}: click target too short")
+                if win._tasks_empty.isVisible():
+                    for button in win._suggestions:
+                        contained(button, win._tasks_panel, f"{label} {button.text()}")
                 for key in ("_input", "_mute_btn", "_interrupt_btn"):
                     contained(getattr(win, key), win.centralWidget(), f"{label} {key}")
                 contained(win.hud, win.centralWidget(), f"{label} HUD")
@@ -120,6 +131,13 @@ def run(out: Path) -> dict:
             # first section in Connections. No provider requests are made.
             win._open_workspace("Connections")
             hub = win._ayat_hub_overlay
+            hub._nav.setCurrentRow(3)
+            pump()
+            with patch("core.security_hub.set_permission") as change:
+                toggle = next(b for b in hub.findChildren(QPushButton) if b.text() == "TOGGLE BROWSER")
+                toggle.click()
+                if change.called:
+                    result["issues"].append("Missing permission allowed a toggle")
             hub._nav.setCurrentRow(10)
             pump()
             accounts = hub._stack.widget(10)
@@ -150,6 +168,13 @@ def run(out: Path) -> dict:
             if not win._right_panel.isVisible() or win._left_panel.isVisible():
                 result["issues"].append("TV mode did not retain commands or hide secondary panels")
             capture(win, "tv-focus")
+            contained(win._tv_channels_btn, win._workspace_bar, "TV channels button")
+            win._tv_channels_btn.click()
+            pump()
+            if hub._nav.currentRow() != 8 or not hub.isVisible():
+                result["issues"].append("TV channels did not open the existing entertainment section")
+            capture(win, "tv-channels")
+            hub._close()
             win._tv_btn.click()
             pump()
             hub = win._ayat_hub_overlay

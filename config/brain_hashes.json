@@ -1,13 +1,13 @@
 {
-  "recorded_at": 1797781733,
+  "recorded_at": 1797959281,
   "hashes": {
-    "main.py": "b509b40e3ae80dc49eafa819e9c60159169b41be83feb101ca4045c6fdcbbd39",
+    "main.py": "abbbefc0ea01657f9150f519f04b9cb5089eacf73eb2ce3f9a5cf2aeb5b0b1df",
     "core/gemini.py": "c31a0d01c2cf4dc2c2119dad39a7524095f506e5bb4eafd1cf2faf8d53bb227e",
     "core/llm_client.py": "54734db111f162db7fd87b21fceb0176e02e67daece4e755948cbafbb5f72ceb",
     "core/tasks/brain.py": "56641aaf705b4b0c2e2225eff7f88d69e4c7503a1824e45a4e33d341970fcfc5",
     "core/tasks/engine.py": "69743b53efba46fee0fcc8df98926c2ce7a7c3b8d1bef415dc59deaad4dae4d8",
-    "providers/engine_pipeline.py": "adb4574b3fce4b30237ace2a8c48683966fa3509b21b02d6399547d0e9851cb9"
+    "providers/engine_pipeline.py": "27706f001d1c9d8c4d92037964d1f1abfab9c4b5d2a4056d5ebb5e082b1c8bb4"
   },
-  "note": "Intentional startup legacy-state migration and active Kokoro settings wiring; other protected hashes unchanged.",
+  "note": "Intentional bounded conversational recovery; other four protected digests preserved.",
   "line_ending_normalized": "lf"
 }

@@ -62,7 +62,17 @@ def test_p04_nearby_signal_and_sources():
 
     app = QApplication.instance() or QApplication([])
     hub = AyatControlCenter()
-    assert hasattr(hub, "_nearby_sig"), "AyatControlCenter missing _nearby_sig"
+    from unittest.mock import patch
+    from PyQt6.QtWidgets import QPushButton
+    from core.nearby_alerts import AWARENESS_MONITOR
+
+    with patch.object(hub, "_run_async") as dispatch:
+        hub._ensure_tab_built(12)
+        status = next(b for b in hub.findChildren(QPushButton) if b.text() == "MONITOR STATUS")
+        dispatch.reset_mock()
+        status.click()
+        dispatch.assert_called_once()
+        assert dispatch.call_args.args[1] == AWARENESS_MONITOR.status
     sig = inspect.signature(fetch_nearby_news_and_alerts)
     assert "sources" in sig.parameters, "fetch_nearby_news_and_alerts missing sources filter"
     hub.close()

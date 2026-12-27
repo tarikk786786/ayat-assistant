@@ -429,7 +429,8 @@ class Dock(QWidget):
             p.setPen(QPen(qcol(C.TEXT_DIM)))
             p.drawText(QRectF(x1 + 40, ty - 8, room, 16),
                        Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight,
-                       fm.elidedText(self._right, Qt.TextElideMode.ElideLeft, int(room)))
+                       next((hint for hint in (self._right, self._right.split(" · ")[-1])
+                             if fm.horizontalAdvance(hint) <= room), ""))
         p.end()
 
 

@@ -50,3 +50,10 @@ Use whole-command number words and conservative volume syntax. Permit strong dis
 ### Human speech provider comparison
 
 Isolate provider benchmarking from the application. Use fixed, attributed public speech clips and the same reference texts for both services. Require explicit live mode and both credentials. Never transmit personal recordings through this runner. Keep the current recognition default until authenticated comparisons and representative command tests justify a change.
+
+### 2026-12-22 — Voice responsiveness and Live TV
+Preserve the same controller and native player. Prefer live conversational audio and existing neural speech, not a hidden robotic SAPI fallback. Bound stale mic audio, preserve confirmed interruption onset, offload device operations, cancel local generation and mark its response boundary; avoid background suggestions during a pending answer. A second utterance while STT is still occupied may be rejected with a retry notice rather than queued indefinitely. No new dependencies. Update only the intentional main.py and providers/engine_pipeline.py protected digests after verifying originals. Use IPTV-org India/worldwide and Free-TV's public/curated catalogues as remote data sources, not another Android TV player; load only on owner request, reuse the native Entertainment screen and existing HUD player. No live account, stream or physical device acceptance claim.
+
+## Dashboard and merged voice pipeline
+
+Use existing Qt controls and the existing command dispatcher. Quick commands populate the editor and require explicit submission. Keep the layout responsive without background polling. Exercise incomplete permission snapshots in native acceptance and fail the run on panel exceptions. Initialize optional pipeline handlers before any generated turn and retain the cancelled task in replay tests until cleanup finishes. Keep echo thresholds unchanged pending device measurements.

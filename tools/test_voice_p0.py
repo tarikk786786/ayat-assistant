@@ -55,7 +55,12 @@ def test_language_policy_and_female_voices() -> None:
 
 def test_barge_in_enabled_in_main() -> None:
     src = (ROOT / "main.py").read_text(encoding="utf-8")
-    assert "_barge_streak" in src and "loop.call_soon_threadsafe(self.interrupt)" in src
+    from unittest import TestResult
+    from tests.test_voice_responsiveness import VoiceResponsiveness
+
+    result = TestResult()
+    VoiceResponsiveness("test_barge_in_keeps_three_confirmed_frames_and_respects_mute").run(result)
+    assert result.wasSuccessful() and not result.skipped, (result.failures, result.errors, result.skipped)
     assert "call_tarik" in src
     print("PASS  Desktop voice barge-in & call_tarik tool active in main.py")
 

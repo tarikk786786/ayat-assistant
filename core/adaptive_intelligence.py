@@ -37,11 +37,16 @@ _REASON = ("why", "analyze", "analyse", "compare", "plan", "architecture", "reas
            "کیوں", "کیسے", "تحقیق")
 _VISION = ("image", "screenshot", "photo", "camera", "tasveer", "तस्वीर", "फ़ोटो", "फोटो", "تصویر", "تصاویر", "فوٹو")
 _FAST = ("hello", "hi", "hey", "thanks", "thank you", "salaam", "assalamu alaikum",
-         "namaste", "shukriya", "shukria", "dhanyavaad", "नमस्ते", "धन्यवाद", "शुक्रिया",
-         "سلام", "السلام علیکم", "شکریہ")
+         "namaste", "dhanyavaad", "shukria", "धन्यवाद", "नमस्ते", "سلام", "السلام علیکم")
+_SOCIAL = frozenset(_FAST + ("how are you", "how are you doing", "good morning",
+    "good night", "good evening", "kaise ho", "kaisi ho", "kya haal hai",
+    "aap kaise hain", "aap kaisi hain", "shukriya", "allah hafiz", "theek ho",
+    "कैसे हो", "कैसी हो", "क्या हाल है", "शुक्रिया", "शुभ रात्रि",
+    "آپ کیسے ہیں", "آپ کیسی ہیں", "کیسی ہو", "کیا حال ہے", "شکریہ", "اللہ حافظ"))
 
 
-_FAST_NORMALIZED = frozenset(map(_normal, _FAST))
+def is_social_turn(text: str) -> bool:
+    return _normal(text).strip("!?.،؟۔। ") in _SOCIAL
 
 
 @dataclass(frozen=True)
@@ -63,10 +68,10 @@ def plan_turn(text: str, *, has_images: bool = False, requested: str = "auto") -
         task = "coding"
     elif _matches(current, _VISION):
         task = "vision"
+    elif not fresh and is_social_turn(current):
+        task = "fast"
     elif fresh or _matches(current, _REASON):
         task = "reasoning"
-    elif current.strip("!?.،؟۔। ") in _FAST_NORMALIZED:
-        task = "fast"
     else:
         task = "reasoning"
     return TurnPolicy(task, fresh, 12.0 if task == "fast" else 35.0,

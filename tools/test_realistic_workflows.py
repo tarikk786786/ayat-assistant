@@ -73,11 +73,15 @@ def test_04_unified_brain_and_kokoro_providers():
 def test_05_model_routing_and_failover():
     from core.multi_brain import select_provider_chain
 
-    coding = select_provider_chain("coding")
-    reasoning = select_provider_chain("reasoning")
-    offline = select_provider_chain("offline")
-    assert len(coding) >= 1 and len(reasoning) >= 1
-    assert "ollama" in offline
+    from unittest.mock import patch
+
+    with patch.dict("core.multi_brain._cooldowns", {}, clear=True), patch("core.multi_brain._get_keys") as keys:
+        keys.return_value = []
+        assert select_provider_chain("reasoning") == []
+        assert select_provider_chain("offline") == ["ollama"]
+        keys.side_effect = lambda pid, settings: ["fixture"] if pid == "gemini" else []
+        assert select_provider_chain("coding") == ["gemini"]
+        assert select_provider_chain("reasoning") == ["gemini"]
 
 
 def test_06_calling_and_resampling():

@@ -79,9 +79,25 @@ for line in sys.stdin:
 
 
 def test_main_fallback_tts_present() -> None:
-    src = (ROOT / "main.py").read_text(encoding="utf-8")
-    assert "EdgeTTSEngine().speak" in src and "SAPI.SpVoice" in src
-    print("PASS  main.py offline MultiBrain fallback synthesizes female speech")
+    import threading
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from tests.test_voice_responsiveness import production_method
+
+    command = production_method("_on_text_command", threading=threading)
+    rt = SimpleNamespace(ui=Mock(), _wake_enabled=False, _loop=None, session=None,
+                         _text_fallback_lock=threading.Lock())
+    with patch("core.multi_brain.chat_with_fallback", return_value={"ok": True, "text": "Hello"}), \
+         patch("core.tts.EdgeTTSEngine") as voice:
+        voice.return_value.speak.side_effect = RuntimeError("no audio")
+        command(rt, "Tell me a story")
+        assert rt._text_fallback_lock.acquire(timeout=3)
+        rt._text_fallback_lock.release()
+        voice.return_value.speak.assert_called_once_with("Hello")
+        rt.ui.write_log.assert_any_call("AYAT (multibrain): Hello")
+        rt.ui.write_log.assert_any_call("SYS: Natural voice unavailable; reply shown as text.")
+    assert "SAPI.SpVoice" not in (ROOT / "main.py").read_text(encoding="utf-8")
+    print("PASS  main.py MultiBrain keeps text available on voice failure")
 
 
 if __name__ == "__main__":

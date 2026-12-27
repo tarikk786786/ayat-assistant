@@ -44,7 +44,8 @@ def test_registry_rotation_and_missing_providers():
     dash = get_brain_dashboard()
     assert len(dash["providers"]) == 9
     chain = select_provider_chain("reasoning")
-    assert "ollama" in chain
+    assert "ollama" not in chain
+    assert all(PROVIDERS[pid]["free_or_local"] for pid in chain)
     print("PASS  9-provider brain, key rotation, shared memory & missing-key safety")
 
 

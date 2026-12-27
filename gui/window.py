@@ -27,7 +27,7 @@ from PyQt6.QtGui import (
     QPen, QPixmap, QRadialGradient, QShortcut,
 )
 from PyQt6.QtWidgets import (
-    QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
+    QApplication, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
     QMainWindow, QPushButton, QScrollArea, QSizePolicy, QSplitter,
     QGraphicsScene, QGraphicsView, QGraphicsPixmapItem,
     QStackedWidget, QTextEdit, QVBoxLayout, QWidget, QProgressBar, QSlider,
@@ -1222,21 +1222,11 @@ class MainWindow(QMainWindow):
         cpu, mem = snap["cpu"], snap["mem"]
         self._g_cpu.set_value(cpu, f"{cpu:.0f}%")
         self._g_mem.set_value(mem, f"{mem:.0f}%")
-        # The UI already has a sampled system snapshot: do not block it on psutil.
-        try:
-            from core.resource_governor import get_resource_policy
-            from core.voice_guard import get_personality_config
-            from core.nearby_alerts import AWARENESS_MONITOR
-            policy = get_resource_policy(get_personality_config()["resource_mode"],
-                snapshot={"system_cpu_pct": cpu, "system_ram_used_pct": mem,
-                          "system_ram_total_gb": psutil.virtual_memory().total / (1024 ** 3)})["policy"]
-            timer = self.hud._tmr
-            interval = max(16, round(1000 / policy["animation_fps"]))
-            if timer.interval() != interval:
-                timer.setInterval(interval)
-            AWARENESS_MONITOR.set_interval(policy["awareness_interval_sec"])
-        except Exception:
-            pass
+        # The worker samples resource policy and slow OS data; the UI only paints.
+        timer = self.hud._tmr
+        interval = max(16, round(1000 / max(1, snap["animation_fps"])))
+        if timer.interval() != interval:
+            timer.setInterval(interval)
 
         gpu = snap["gpu"]
         if gpu >= 0:
@@ -1250,12 +1240,8 @@ class MainWindow(QMainWindow):
         # The disk the system runs from: amber from 85 %, where a full disk
         # starts to slow the computer down.
         if hasattr(self, "_g_disk"):
-            try:
-                root = os.environ.get("SystemDrive", "C:") + "\\" if _OS == "Windows" else "/"
-                du = psutil.disk_usage(root)
-                self._g_disk.set_value(du.percent, f"{du.percent:.0f}%")
-            except Exception:
-                self._g_disk.set_value(0, "N/A")
+            disk = snap["disk"]
+            self._g_disk.set_value(max(0, disk), f"{disk:.0f}%" if disk >= 0 else "N/A")
 
         # NET in MB/s: the graph scales itself, the panel header carries the figure
         net = snap["net"]
@@ -1269,18 +1255,15 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
 
-        try:
-            elapsed = time.time() - psutil.boot_time()
+        elapsed = snap["uptime"]
+        if elapsed >= 0:
             h = int(elapsed // 3600)
             m = int((elapsed % 3600) // 60)
             self._row_uptime.set_value(f"{h:02d}:{m:02d}", "GREEN")
-        except Exception:
+        else:
             self._row_uptime.set_value("--:--", "GREEN")
-
-        try:
-            self._row_proc.set_value(str(len(psutil.pids())))
-        except Exception:
-            self._row_proc.set_value("--")
+        processes = snap["processes"]
+        self._row_proc.set_value(str(processes) if processes >= 0 else "--")
         self._update_connectors()
 
     def _build_header(self) -> QWidget:
@@ -1358,6 +1341,12 @@ class MainWindow(QMainWindow):
         self._tv_btn.setToolTip("Fullscreen focus mode; keeps chat and commands accessible")
         self._tv_btn.clicked.connect(self._toggle_tv_mode)
         row.addWidget(self._tv_btn)
+        self._tv_channels_btn = QPushButton("Channels")
+        self._tv_channels_btn.setMinimumHeight(30)
+        self._tv_channels_btn.setStyleSheet(btn_css("dim", align="center"))
+        self._tv_channels_btn.clicked.connect(self._open_tv_channels)
+        self._tv_channels_btn.hide()
+        row.addWidget(self._tv_channels_btn)
         return bar
 
     def _toggle_tv_mode(self, enabled: bool):
@@ -1369,6 +1358,7 @@ class MainWindow(QMainWindow):
         elif not self._tv_was_fullscreen and self.isFullScreen():
             self.showNormal()
         self._tv_btn.setText("Exit TV" if enabled else "TV mode")
+        self._tv_channels_btn.setVisible(enabled)
         self._fit_side_columns()
 
     def _tick_clock(self):
@@ -1403,6 +1393,7 @@ class MainWindow(QMainWindow):
             self._apps_panel.setVisible(_OS == "Windows" and not compact and LOOK.module_on("windows"))
         if hasattr(self, "_tasks_panel"):
             self._tasks_panel.setVisible(LOOK.module_on("tasks"))
+            self._fit_suggestions()
         if hasattr(self, "_left_panel"):
             self._left_panel.setVisible(not self._tv_mode and any(
                 panel is not None and not panel.isHidden() for panel in
@@ -1525,10 +1516,35 @@ class MainWindow(QMainWindow):
             row.hide()
             rows_lay.addWidget(row)
             self._task_rows.append(row)
-        self._tasks_empty = QLabel("No background tasks yet.")
-        self._tasks_empty.setFont(px_font(10))
-        self._tasks_empty.setWordWrap(True)
-        self._tasks_empty.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
+        self._tasks_empty = QWidget()
+        quick = QVBoxLayout(self._tasks_empty)
+        quick.setContentsMargins(0, 6, 0, 0)
+        quick.setSpacing(8)
+        idle = QLabel("No tasks running")
+        idle.setFont(px_font(12))
+        idle.setStyleSheet(f"color: {C.TEXT};")
+        quick.addWidget(idle)
+        heading = QLabel("QUICK COMMANDS")
+        heading.setFont(hud_font(11))
+        heading.setStyleSheet(f"color: {C.PRI}; padding-top: 6px;")
+        quick.addWidget(heading)
+        self._suggestions = []
+        self._quick_grid = QGridLayout()
+        self._quick_grid.setSpacing(6)
+        quick.addLayout(self._quick_grid)
+        self._quick_compact = None
+        for label, command in (
+            ("Today's date", "What's today's date?"),
+            ("Check volume", "Current volume"),
+            ("Open calculator", "Open calculator"),
+            ("Open Notepad", "Open Notepad"),
+        ):
+            button = QPushButton(label)
+            button.setToolTip("Draft a command. Press Enter to send.")
+            button.clicked.connect(lambda checked=False, text=command: self._draft_command(text))
+            button.setAccessibleName(label)
+            self._suggestions.append(button)
+        self._fit_suggestions()
         rows_lay.addWidget(self._tasks_empty)
         rows_lay.addStretch()
         # Scrolls rather than grows: the column must fit an 580-pixel-high
@@ -1726,6 +1742,36 @@ class MainWindow(QMainWindow):
             body = head + "\n\n" + "\n".join(lines)
         self._show_content("BACKGROUND TASK", body[:4000])
 
+    def _fit_suggestions(self) -> None:
+        compact = self.height() < 680
+        if compact == self._quick_compact:
+            return
+        self._quick_compact = compact
+        labels = ("Date", "Volume", "Calculator", "Notepad")
+        columns = 2 if compact else 1
+        for i, button in enumerate(self._suggestions):
+            self._quick_grid.removeWidget(button)
+            button.setText(labels[i] if compact else button.accessibleName())
+            button.setFont(px_font(11 if compact else 13))
+            button.setMinimumHeight(30 if compact else 34)
+            button.setStyleSheet(btn_css("dim", align="center" if compact else "left") + f"""
+                QPushButton:focus {{ border: 1px solid {C.PRI}; color: {C.WHITE}; }}
+            """)
+            self._quick_grid.addWidget(button, *divmod(i, columns))
+
+    def _update_suggestions(self, text: str) -> None:
+        for button in self._suggestions:
+            if button.isEnabled() == bool(text):
+                button.setEnabled(not text)
+
+    def _show_conversation(self) -> None:
+        self._conversation.setCurrentIndex(0 if self._log.document().isEmpty() else 1)
+
+    def _draft_command(self, text: str) -> None:
+        if not self._input.text():
+            self._input.setText(text)
+        self._input.setFocus()
+
     def _build_right_panel(self) -> QWidget:
         w = QWidget()
         w.setStyleSheet("background: transparent;")
@@ -1738,7 +1784,27 @@ class MainWindow(QMainWindow):
         comm.set_side("right", 6)
         self._comm_panel = comm
         self._log = LogWidget()
-        comm.body.addWidget(self._log)
+        self._conversation = QStackedWidget()
+        intro = QWidget()
+        guide = QVBoxLayout(intro)
+        guide.setContentsMargins(6, 0, 6, 0)
+        guide.setSpacing(10)
+        guide.addStretch()
+        for text, size, color in (
+            ("START A CONVERSATION", 11, C.PRI),
+            ("How can I help?", 22, C.WHITE),
+            ("Speak or type in Hindi, Urdu or English. Your conversation will appear here.", 13, C.TEXT),
+        ):
+            line = QLabel(text)
+            line.setWordWrap(True)
+            line.setFont(px_font(size))
+            line.setStyleSheet(f"color: {color};")
+            guide.addWidget(line)
+        guide.addStretch()
+        self._conversation.addWidget(intro)
+        self._conversation.addWidget(self._log)
+        self._log.textChanged.connect(self._show_conversation)
+        comm.body.addWidget(self._conversation)
         lay.addWidget(comm, stretch=1)
 
         cmd = HoloPanel("COMMAND", "INPUT")
@@ -2096,6 +2162,7 @@ class MainWindow(QMainWindow):
                 selection-background-color: {C.PRI_GHO};
             }}
         """)
+        self._input.textChanged.connect(self._update_suggestions)
         self._input.returnPressed.connect(self._send)
         row.addWidget(self._input, stretch=1)
 
@@ -3303,8 +3370,29 @@ class MainWindow(QMainWindow):
         ov = getattr(self, "_ayat_hub_overlay", None)
         if ov is None:
             ov = AyatControlCenter(parent=self.centralWidget())
+            ov.live_tv_requested.connect(self._play_live_tv)
             self._ayat_hub_overlay = ov
         return ov
+
+    def _open_tv_channels(self):
+        ov = self._hub()
+        ov.select_workspace("Companion")
+        ov._nav.setCurrentRow(8)
+        self._show_popup(ov, ov._OW, ov._OH)
+
+    def _play_live_tv(self, url: str, title: str):
+        from core.live_tv import public_stream_url
+        from core.security_hub import is_emergency_stopped
+        if is_emergency_stopped() or not public_stream_url(url):
+            self._log.append_log("SYS: Live TV playback blocked.")
+            return
+        if not HAVE_VIDEO or not self._video_player:
+            self._log.append_log("SYS: Live TV needs a working Qt Multimedia backend.")
+            return
+        self._hub()._close()
+        # Reuse the existing HUD surface, mute initially, never open a browser
+        # automatically on IPTV playback failure.
+        self._on_video_open(url, title, True, fallback_url="iptv-no-browser")
 
     def _open_workspace(self, name: str):
         ov = self._hub()

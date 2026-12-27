@@ -102,6 +102,19 @@ class NativeWorkspaceQtTests(unittest.TestCase):
                 self.app.processEvents()
                 self.assertTrue(win._right_panel.isVisible())
                 original_hud = win.hud
+                from core.quick_commands import parse
+                for button in win._suggestions:
+                    button.click()
+                    draft = win._input.text()
+                    self.assertIsNotNone(parse(draft))
+                    self.assertFalse(win._suggestions[0].isEnabled())
+                    win._draft_command("overwrite")
+                    self.assertEqual(win._input.text(), draft)
+                    win._input.clear()
+                win._log.setPlainText("Test reply")
+                self.assertIs(win._conversation.currentWidget(), win._log)
+                win._log.clear()
+                self.assertEqual(win._conversation.currentIndex(), 0)
                 with patch.object(win, "_open_workspace") as opened:
                     button = next(b for b in win._workspace_bar.findChildren(QPushButton)
                                   if b.text() == "Mission")

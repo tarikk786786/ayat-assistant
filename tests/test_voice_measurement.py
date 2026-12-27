@@ -25,13 +25,14 @@ def test_sounddevice_mono_matches_flat_and_has_energy():
 def test_cancel_marker_precedes_next_reply(worker):
     async def check():
         engine = PipelineEngine(None)
-        engine._gen = asyncio.create_task(asyncio.sleep(10))
+        pending = engine._gen = asyncio.create_task(asyncio.sleep(10))
         if worker:
             await asyncio.to_thread(engine.interrupt)
         else:
             engine.interrupt()
-        await asyncio.gather(engine._gen, return_exceptions=True)
-        assert engine._gen.cancelled()
+        await asyncio.gather(pending, return_exceptions=True)
+        assert pending.cancelled()
+        assert engine._gen is None
         marker = engine._queue.get_nowait()
         assert marker.server_content.turn_complete
         await engine.close()

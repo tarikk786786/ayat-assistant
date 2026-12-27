@@ -65,7 +65,12 @@ async def overlap(prompt, start, echo=False, *, clip=None, noise_rms=0, playback
     ):
         listener = asyncio.create_task(app._listen_audio())
         try:
-            await asyncio.sleep(0)
+            async with asyncio.timeout(2):
+                while not device.return_value.start.called:
+                    if listener.done():
+                        await listener
+                        raise RuntimeError("Microphone listener stopped before startup")
+                    await asyncio.sleep(0.001)
             callback = device.call_args.kwargs["callback"]
             delay = None
             for i in range(start + len(user) // 1024 + 1):
@@ -111,8 +116,9 @@ async def recovery(cancel):
         await engine.send_owner_text("what time is it")
         assert await asyncio.wait_for(app.audio_in_queue.get(), 2) == b"first"
         if cancel:
+            pending = engine._gen
             app.interrupt()
-            await asyncio.gather(engine._gen, return_exceptions=True)
+            await asyncio.gather(pending, return_exceptions=True)
         else:
             # A normally completed turn establishes the positive control.
             engine._gen.cancel()
