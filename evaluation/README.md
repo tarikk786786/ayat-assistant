@@ -41,3 +41,7 @@ python evaluation/voice_benchmark.py --model /path/to/base --recordings evaluati
 The default sample uses five phrases per language in clean and deterministic 12 dB noise. Add --all-audio for the entire corpus. For private testing, put consented mono 16 kHz, 16-bit PCM WAV files of at most 20 seconds in the ignored recordings folder. Name each file with the TSV row ID and language column, such as vol40-hi.wav. Only matching files are scored. Private results omit transcripts but include hashes and inferred routes. Keep these results private.
 
 Compare runs with identical case IDs and clip hashes. The tool reports individual losses and optionally fails on a median slowdown. Audio scores count exact routes. A missing shortcut could still be handled by a configured cloud model. No live provider, hardware or end-to-end response timing is evaluated here.
+
+### Public multilingual speech comparison
+
+See [multilingual/README.md](multilingual/README.md) for the standalone, explicit live comparison of Groq and Sarvam. From the project root with optional faster-whisper installed, run `python evaluation/public_voice_local.py /path/to/base` for the same twelve public clips on the local provider. The report is updated after each clip in evaluation/multilingual/results/local.json. Compare only complete runs. The provider tests in CI use simulated HTTP responses.

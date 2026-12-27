@@ -1,0 +1,135 @@
+{
+  "model": "Whisper Base (CPU INT8, auto language, offline)",
+  "cloud_tests": "Not run. Credentials missing.",
+  "clip_count": 12,
+  "summary": {
+    "hi": {
+      "scored": 3,
+      "expected": 3,
+      "wer_pct": 100.0,
+      "median_ms": 8112
+    },
+    "ur": {
+      "scored": 3,
+      "expected": 3,
+      "wer_pct": 79.73,
+      "median_ms": 10234
+    },
+    "mix": {
+      "scored": 3,
+      "expected": 3,
+      "wer_pct": 108.7,
+      "median_ms": 49314
+    },
+    "en": {
+      "scored": 3,
+      "expected": 3,
+      "wer_pct": 15.15,
+      "median_ms": 11618
+    },
+    "all": {
+      "scored": 12,
+      "expected": 12,
+      "wer_pct": 79.29,
+      "median_ms": 10926.0
+    }
+  },
+  "cases": [
+    {
+      "id": "hi-0",
+      "language": "hi",
+      "words": 30,
+      "errors": 30,
+      "ms": 9922,
+      "text": "میجر کنگھانا پھومتیساگر میں سمانشیتروں کی طرح روٹی سبجیوں اور ماز ویشے شروب سے سور کاماز پر آدارت ہے اور جیتون کی تیلکھاو پیوک کرتا ہے"
+    },
+    {
+      "id": "hi-1",
+      "language": "hi",
+      "words": 27,
+      "errors": 27,
+      "ms": 8112,
+      "text": "Gyanikho ka manna hai ki ose lords gandke dwara jhanwaro ka pichha karte aur khaathe hai ye sunte hoi ki wezameen par kaha raha hai hu ne"
+    },
+    {
+      "id": "hi-3",
+      "language": "hi",
+      "words": 11,
+      "errors": 11,
+      "ms": 6932,
+      "text": "Kutuhalgao mein aadekantiktahal na Samay ki haani nahi hai"
+    },
+    {
+      "id": "ur-0",
+      "language": "ur",
+      "words": 24,
+      "errors": 4,
+      "ms": 7508,
+      "text": "آپ اہرام کو تاریقی میں دیکھ سکتے ہیں اور ان کو شو شو مونے سے پہلے کے سکون میں بھی دیکھ سکتے ہیں"
+    },
+    {
+      "id": "ur-3",
+      "language": "ur",
+      "words": 26,
+      "errors": 31,
+      "ms": 10234,
+      "text": "यहलिसकादत के अरकान प्रे एक सर एक विन्त के अचारा जी अदाजी अदाजी थरस दिस में पहेशान, कास नुप लोप लोप लोप लोप लोप के अस नहीं करते होवे करते हैं"
+    },
+    {
+      "id": "ur-4",
+      "language": "ur",
+      "words": 24,
+      "errors": 24,
+      "ms": 82053,
+      "text": "moujhe malu nahi aaya aapne mesmus ki yaa yaa nahi hai smulk mein santral omdeka se aayi ziyadatar asiya duty free hai"
+    },
+    {
+      "id": "mix-4",
+      "language": "mix",
+      "words": 9,
+      "errors": 9,
+      "ms": 32936,
+      "text": "tautorials let's see what is on this screen"
+    },
+    {
+      "id": "mix-7",
+      "language": "mix",
+      "words": 5,
+      "errors": 8,
+      "ms": 49314,
+      "text": "dine view buttons philhal normal tap to knit hai"
+    },
+    {
+      "id": "mix-8",
+      "language": "mix",
+      "words": 9,
+      "errors": 8,
+      "ms": 54113,
+      "text": "mok chhi view aag tala sadh baalan na karye"
+    },
+    {
+      "id": "en-0",
+      "language": "en",
+      "words": 15,
+      "errors": 0,
+      "ms": 11618,
+      "text": "When you call someone who is thousands of miles away, you are using a satellite."
+    },
+    {
+      "id": "en-3",
+      "language": "en",
+      "words": 10,
+      "errors": 5,
+      "ms": 7219,
+      "text": "Then lock us into the lead and singing the passions."
+    },
+    {
+      "id": "en-4",
+      "language": "en",
+      "words": 8,
+      "errors": 0,
+      "ms": 17898,
+      "text": "The major religion in Moldova is Orthodox Christian."
+    }
+  ]
+}

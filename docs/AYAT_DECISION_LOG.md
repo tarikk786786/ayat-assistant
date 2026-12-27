@@ -46,3 +46,7 @@ Use a guided external Windows Core Audio meter check with human grades and no ra
 ### Multilingual benchmark and early interruptions
 
 Use whole-command number words and conservative volume syntax. Permit strong distinct speech during echo calibration and retain consecutive-block confirmation. Store public English Stop clips with attribution, ignore private recordings, and keep evaluation dependencies separate. Retain existing recognition defaults because neither tested model demonstrated reliable multilingual recognition.
+
+### Human speech provider comparison
+
+Isolate provider benchmarking from the application. Use fixed, attributed public speech clips and the same reference texts for both services. Require explicit live mode and both credentials. Never transmit personal recordings through this runner. Keep the current recognition default until authenticated comparisons and representative command tests justify a change.

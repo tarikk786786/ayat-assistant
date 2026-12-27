@@ -82,3 +82,4 @@ memory/life_context.db-*
 # Local audio QA measurements
 tools/voice-results/
 /evaluation/recordings/
+/evaluation/multilingual/results/

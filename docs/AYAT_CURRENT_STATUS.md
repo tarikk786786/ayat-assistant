@@ -112,3 +112,7 @@ Linux checks passed AYAT Doctor full (185 tests, 242 subtests, five warnings, up
 ## Multilingual voice benchmark
 
 The [voice benchmark](../reports/AYAT_VOICE_BENCHMARK.md) covers 240 written cases and 128 human Stop replays. The updated parser matched all written cases. Interruptions improved from 31 to 54 detections. Multilingual synthetic recognition and simultaneous echo and noise remain weak. Doctor full passed 457 tests and 242 subtests with five warnings. Doctor security passed. Windows hardware and live provider testing remain pending.
+
+## Provider comparison kit
+
+The [public speech kit](../evaluation/multilingual/README.md) includes 12 human clips and local Whisper Base results. API format tests used mock responses. Groq and Sarvam credentials were unavailable and no live comparison was performed. Doctor full passed on rerun (460 tests, 242 subtests, five warnings) after an initial priority check failure. The isolated priority check and security checks passed.

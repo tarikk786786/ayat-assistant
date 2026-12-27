@@ -1,0 +1,86 @@
+[
+  {
+    "id": "hi-0",
+    "language": "hi",
+    "reference": "मेजरकेन खाना भूमध्य सागर में समान क्षेत्रों की तरह रोटी सब्जियों और मांस विशेष रूप से सूअर का मांस पर आधारित है और जैतून के तेल का उपयोग करता है।",
+    "revision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+    "sha256": "79ab66f0b5864d80d64554cf39180cfd41172520b0eb57fd206c2bbf979df86a"
+  },
+  {
+    "id": "hi-1",
+    "language": "hi",
+    "reference": "वैज्ञानिकों का मानना है कि ओसेलोट्स गंध के द्वारा जानवरों का पीछा करते और खाते शिकार हैं यह सूँघते हुए कि वे ज़मीन पर कहाँ रहे होंगे।",
+    "revision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+    "sha256": "2694213f7e88ae5989b1f8a88b892f50272590e699bbfc22a090b0dbc9160f4c"
+  },
+  {
+    "id": "hi-3",
+    "language": "hi",
+    "reference": "कुतूहल गांव में आधे घंटे टहलना समय की हानि नहीं है",
+    "revision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+    "sha256": "f656c414953273806b802db258979a09c926550301178cb3cabeebfbcf9a8c88"
+  },
+  {
+    "id": "ur-0",
+    "language": "ur",
+    "reference": "آپ اہرام کو تاریکی میں دیکھ سکتے ہیں اور آپ ان کو شو شروع ہونے سے پہلے کے سکون میں بھی دیکھ سکتے ہیں",
+    "revision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+    "sha256": "661b299d7ea7133708e77aa2ec244e824788126b07b2d7091638262c82b58916"
+  },
+  {
+    "id": "ur-3",
+    "language": "ur",
+    "reference": "ذیلی ثقافت کے ارکان اکثر اپنی رکنیت کا اشارہ امتیازی اور علامتی طرز جسمیں فیشن خاص اسلوب اور بول چال کا استعمال کرتے ہوئے کرتے ہیں",
+    "revision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+    "sha256": "8556ff88acd88ceecc799724b704d21d8892bcef9387c3dcd472e301d76cc513"
+  },
+  {
+    "id": "ur-4",
+    "language": "ur",
+    "reference": "مجھے معلوم نہیں آیا آپ نے محسوس کیا ہے یا نہیں اس ملک میں سنٹرل امریکا سے آئی زیادہ تر اشیاء ڈیوٹی فری ہیں",
+    "revision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+    "sha256": "f016076b153c2ed6be21fa5f7a4bbc22b3e391d40080b9fa3de3b8a2dd517550"
+  },
+  {
+    "id": "mix-4",
+    "language": "mix",
+    "reference": "चलिए देखते हैं कि screen पर क्या क्या है",
+    "revision": "3c66ee127a7b0e0a746d4df1002858567135edc1",
+    "sha256": "2045cf58d739d9cefb1f209102824e569bd534e66220e827ec9dbe6030546e91"
+  },
+  {
+    "id": "mix-7",
+    "language": "mix",
+    "reference": "फिलहाल normal टैब चुनित हैं",
+    "revision": "3c66ee127a7b0e0a746d4df1002858567135edc1",
+    "sha256": "3a5fbd2c9f1443363d3e9de1eb9db8f8f51d384a40419a79781e0f1acbd8f161"
+  },
+  {
+    "id": "mix-8",
+    "language": "mix",
+    "reference": "यह मुख्य view है अलगअलग slides बनाने के लिए",
+    "revision": "3c66ee127a7b0e0a746d4df1002858567135edc1",
+    "sha256": "e2e8a2380e65f57c1a74c009ec3c275b18e75009b5f3da456b3aa9f43ec991ab"
+  },
+  {
+    "id": "en-0",
+    "language": "en",
+    "reference": "when you call someone who is thousands of miles away you are using a satellite",
+    "revision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+    "sha256": "215baf117bc7ecc17ccbae80f87814c72f3b8316f6a6d4220321e11ea3ee3245"
+  },
+  {
+    "id": "en-3",
+    "language": "en",
+    "reference": "then lakkha singh took the lead in singing the bhajans",
+    "revision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+    "sha256": "f636c20b3e8357509cf291b8269988624439e9126c3625fe549403dd02d31386"
+  },
+  {
+    "id": "en-4",
+    "language": "en",
+    "reference": "the major religion in moldova is orthodox christian",
+    "revision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+    "sha256": "6a966343cdf81fe46c66b7376e07b6b02e0277850c4cf2ab270895d1459d2a77"
+  }
+]
