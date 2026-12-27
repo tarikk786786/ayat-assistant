@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QFont
+from PyQt6.QtGui import QFont, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel,
     QGridLayout, QLineEdit, QListWidget, QMessageBox, QPushButton, QScrollArea,
@@ -57,7 +57,7 @@ class AyatControlCenter(QWidget):
     _async_sig = pyqtSignal(int, object, str)
     _OW, _OH = 1180, 780
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, workspace=None):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setFont(hud_font(9))
@@ -112,7 +112,13 @@ class AyatControlCenter(QWidget):
         nav_layout = QVBoxLayout(nav_panel)
         nav_layout.setContentsMargins(0, 0, 0, 0)
         nav_layout.setSpacing(6)
-        self._section_search = self._inp("Find a section…")
+        self._section_search = self._inp("Find a section  (Ctrl+F)")
+        self._section_search.setAccessibleName("Find a section")
+        self._section_search.setClearButtonEnabled(True)
+        self._section_search.setMinimumHeight(32)
+        find = QShortcut(QKeySequence("Ctrl+F"), self)
+        find.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        find.activated.connect(self._focus_search)
         self._workspace_select = QComboBox()
         self._workspace_select.addItem("All workspaces", None)
         for name, _ids in WORKSPACES:
@@ -121,6 +127,9 @@ class AyatControlCenter(QWidget):
             f"QComboBox {{ color: {C.WHITE}; background: #081922; padding: 6px; border: 1px solid {C.BORDER}; }}")
         nav_layout.addWidget(self._workspace_select)
         nav_layout.addWidget(self._section_search)
+        self._section_count = QLabel()
+        self._section_count.setStyleSheet(f"color: {C.PRI}; padding: 4px;")
+        nav_layout.addWidget(self._section_count)
         self._nav = QListWidget()
         self._nav.setMinimumWidth(155)
         self._nav.setMaximumWidth(300)
@@ -128,13 +137,13 @@ class AyatControlCenter(QWidget):
         self._nav.setFont(hud_font(9))
         self._nav.setStyleSheet(
             f"QListWidget {{ background: #000b10; color: {C.TEXT_MED}; border: 1px solid {C.BORDER}; outline: none; }}"
-            f"QListWidget::item {{ padding: 6px 8px; }}"
+            f"QListWidget::item {{ padding: 8px; }}"
             f"QListWidget::item:selected {{ background: {C.PRI_DIM}; color: {C.WHITE}; font-weight: bold; }}"
         )
         for s in SECTIONS:
             self._nav.addItem(s.split(". ", 1)[-1])
         nav_layout.addWidget(self._nav, 1)
-        self._no_sections = QLabel("No matching sections")
+        self._no_sections = QLabel("No matches here. Clear the search or choose All workspaces.")
         self._no_sections.setWordWrap(True)
         self._no_sections.setStyleSheet(f"color: {C.TEXT_MED}; background: transparent;")
         self._no_sections.hide()
@@ -151,10 +160,13 @@ class AyatControlCenter(QWidget):
         self._register_tabs()
         for _ in SECTIONS:
             self._stack.addWidget(QWidget())
-        self._ensure_tab_built(0)
         self._nav.currentRowChanged.connect(self._on_tab_changed)
-        self._nav.setCurrentRow(0)
         self._workspace_select.currentIndexChanged.connect(self._workspace_changed)
+        self.select_workspace(workspace)
+
+    def _focus_search(self):
+        self._section_search.setFocus()
+        self._section_search.selectAll()
 
     def _set_developer_mode(self, enabled: bool) -> None:
         self._dev_mode = enabled
@@ -162,8 +174,12 @@ class AyatControlCenter(QWidget):
     def select_workspace(self, name: str | None) -> None:
         """Called by the main window; the same lazy Hub is reused."""
         index = self._workspace_select.findData(name)
-        self._section_search.clear()
-        self._workspace_select.setCurrentIndex(max(0, index))
+        # Change both filters together so the old workspace cannot launch
+        # an unrelated loader while the search field is being cleared.
+        from PyQt6.QtCore import QSignalBlocker
+        with QSignalBlocker(self._section_search), QSignalBlocker(self._workspace_select):
+            self._section_search.clear()
+            self._workspace_select.setCurrentIndex(max(0, index))
         self._workspace_changed()
 
     def _workspace_changed(self, _index=None) -> None:
@@ -180,6 +196,9 @@ class AyatControlCenter(QWidget):
             self._nav.item(index).setHidden(not match)
             if match:
                 visible.append(index)
+        count = len(visible)
+        self._section_count.setText(f"{count} SECTION" if count == 1 else f"{count} SECTIONS")
+        self._nav.setVisible(bool(visible))
         self._no_sections.setVisible(not visible)
         self._stack.setVisible(bool(visible))
         if visible and self._nav.currentRow() not in visible:

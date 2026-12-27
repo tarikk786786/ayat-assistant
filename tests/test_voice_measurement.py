@@ -17,7 +17,8 @@ def trace(mic=(), output=(), seconds=6):
 def test_sounddevice_mono_matches_flat_and_has_energy():
     samples = (2000 * np.sin(2 * np.pi * 440 * np.arange(1024) / 16000)).astype("int16")
     mono = band_energies(samples[:, None], 16000)
-    assert mono.shape == (8,) and np.max(mono) > 0
+    assert mono.shape == (68,) and np.max(mono) > 0
+    assert np.argmax(mono) == 2  # 440 Hz belongs in the 400–500 Hz band
     np.testing.assert_allclose(mono, band_energies(samples, 16000))
 
 

@@ -51,10 +51,9 @@ import time
 
 import numpy as np
 
-# Log-spaced edges across the range that carries speech. Coarse on purpose:
-# fine bins would track pitch, and pitch is exactly what differs between two
-# people saying the same word — we want the *timbre* that echo preserves.
-_BAND_EDGES = (200, 400, 700, 1100, 1700, 2600, 3800, 5200, 7000)
+# Narrower speech bands reduce accidental matches between different speakers.
+# A separate waveform check rejects our own output across packet boundaries.
+_BAND_EDGES = tuple(range(200, 7001, 100))
 
 _HISTORY_S = 1.5      # how far back an echo could plausibly have been played
 _MIN_LEVEL = 0.06     # below this the mic is room noise; nothing to decide
@@ -110,11 +109,38 @@ def band_energies(pcm, sr: int) -> np.ndarray:
     n = 1 << (int(x.size) - 1).bit_length()          # next power of two
     mag = np.abs(np.fft.rfft(x * np.hanning(x.size), n=n))
     freqs = np.fft.rfftfreq(n, 1.0 / sr)
-    out = np.empty(len(_BAND_EDGES) - 1, dtype=np.float32)
-    for i in range(len(_BAND_EDGES) - 1):
-        m = (freqs >= _BAND_EDGES[i]) & (freqs < _BAND_EDGES[i + 1])
-        out[i] = float(mag[m].sum())
-    return out
+    edges = np.searchsorted(freqs, _BAND_EDGES)
+    sums = np.cumsum(mag, dtype=np.float64)
+    return np.diff(sums[edges - 1]).astype(np.float32)
+
+
+def _mono8k(pcm, rate):
+    """Average adjacent samples for the 16 kHz mic and 24 kHz output."""
+    samples = np.asarray(pcm, dtype=np.float32).reshape(-1)
+    stride = rate // 8000
+    if stride < 1 or rate % 8000:
+        return np.empty(0, dtype=np.float32)
+    return samples[:samples.size // stride * stride].reshape(-1, stride).mean(axis=1)
+
+
+def _matches_playback(pcm, rate, history, now):
+    """Reject delayed playback even when mic blocks straddle output packets."""
+    refs = [wave for ts, _, _, wave in history if 0 <= now - ts <= 0.6 and wave.size]
+    if not refs:
+        return False
+    mic = _mono8k(pcm, rate)
+    if mic.size < 64:
+        return False
+    wave = np.concatenate(refs)
+    if wave.size < mic.size:
+        return False
+    # Normalize each lag independently so speaker volume is immaterial.
+    energy = np.empty(wave.size + 1, dtype=np.float64)
+    energy[0] = 0
+    np.cumsum(wave * wave, dtype=np.float64, out=energy[1:])
+    windows = energy[mic.size:] - energy[:-mic.size]
+    scores = np.correlate(wave, mic, mode="valid")
+    return bool(np.any(scores * scores > 0.55 ** 2 * np.dot(mic, mic) * windows))
 
 
 class EchoGuard:
@@ -126,7 +152,7 @@ class EchoGuard:
     """
 
     def __init__(self) -> None:
-        self._hist: list[tuple[float, np.ndarray, float]] = []   # (t, bands, level)
+        self._hist: list[tuple[float, np.ndarray, float, np.ndarray]] = []
         self._gain = 0.6          # mic level per unit of output level; learned
         self._seen = 0            # how many echo blocks the estimate has seen
         self._last_sim = 0.0
@@ -168,6 +194,11 @@ class EchoGuard:
         return max(_MIN_USER, self._head * _HEAD_MULT)
 
     @property
+    def strong_voice(self) -> bool:
+        """Extra evidence for short interjections, only in separable rooms."""
+        return self.reliable and self._last_sim <= 0.60 and self._run > 0
+
+    @property
     def required_blocks(self) -> int:
         """Consecutive positive blocks before an interruption is believed."""
         return _BLOCKS_NORMAL if self.reliable else _BLOCKS_NOISY
@@ -188,7 +219,7 @@ class EchoGuard:
         """Record a slice of what is being played, for later comparison."""
         try:
             t = time.monotonic() if when is None else when
-            self._hist.append((t, band_energies(pcm, sr), float(level)))
+            self._hist.append((t, band_energies(pcm, sr), float(level), _mono8k(pcm, sr)))
             cutoff = t - _HISTORY_S
             if len(self._hist) > 8:
                 self._hist = [h for h in self._hist if h[0] >= cutoff]
@@ -199,6 +230,7 @@ class EchoGuard:
                        when: float | None = None) -> bool:
         """True if this microphone block is a different voice, not our echo."""
         try:
+            self._last_sim = 1.0
             if level < _MIN_LEVEL:
                 # We are playing and the microphone hears nothing back:
                 # this setup returns no echo at all (headphones, or a mic
@@ -228,7 +260,8 @@ class EchoGuard:
             # subtract as much of it as fits. What is left over is whatever the
             # microphone heard that we did not play.
             best_res, best_level = 1.0, 0.0
-            for ts, ref, ref_level in self._hist:
+            history = tuple(self._hist)
+            for ts, ref, ref_level, _ in history:
                 if ts > t or t - ts > _HISTORY_S:
                     continue
                 denom = float(np.dot(ref, ref))
@@ -249,13 +282,16 @@ class EchoGuard:
             #
             # A short "stop" can finish during calibration. Avoid training
             # the echo baseline on loud blocks that playback explains poorly.
-            # The controller still requires three consecutive positive blocks.
+            # Shorter confirmation requires two high-residual blocks.
             warming = len(self._residuals) < _WARMUP
             if warming:
                 speech = level > _WARMUP_LEVEL and best_res >= _WARMUP_RESIDUAL
             else:
                 speech = best_res >= self.threshold
 
+            if speech and _matches_playback(pcm, sr, history, t):
+                self._run = 0
+                return False
             if speech:
                 self._run += 1
                 # A run this long is not someone interrupting — nobody talks

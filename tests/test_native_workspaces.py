@@ -72,6 +72,23 @@ class NativeWorkspaceQtTests(unittest.TestCase):
             hub.close()
             hub.deleteLater()
 
+    def test_direct_workspace_does_not_start_unrelated_sections(self):
+        from gui.ayat_hub import AyatControlCenter
+        with patch.object(AyatControlCenter, "_run_async"):
+            hub = AyatControlCenter(workspace="Connections")
+            try:
+                self.assertEqual(hub._tab_built, {10})
+                self.assertEqual(hub._section_count.text(), "5 SECTIONS")
+                hub._section_search.setText("calling")
+                self.assertEqual(hub._nav.currentRow(), 11)
+                self.assertEqual(hub._section_count.text(), "1 SECTION")
+                hub.select_workspace("Mission")
+                self.assertEqual(hub._tab_built, {10, 11, 2})
+                self.assertFalse(hub._section_search.text())
+            finally:
+                hub.close()
+                hub.deleteLater()
+
     def test_hud_timer_stops_when_hidden(self):
         from gui.hud import HudCanvas
         hud = HudCanvas("")

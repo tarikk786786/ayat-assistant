@@ -18,3 +18,9 @@ This check runs beside a running copy of AYAT. It does not install or change AYA
 - **Privacy**. The check polls Windows Core Audio peak levels, saves no audio or transcripts, and sends nothing over the network. AYAT still processes speech with the providers you configured. The JSON contains fixed trial IDs, route, gate thresholds, status, timings and grades.
 
 The standalone check works with an older build for baseline measurement. The interruption changes require running the updated project source or a rebuilt application. Running the check alone does not upgrade an installed executable.
+
+## Offline interruption regression
+
+Run `python evaluation/voice_interruptions.py` from the project root with the desktop dependencies installed. The replay feeds 16 recorded examples of “stop” through the microphone callback under four conditions and two start times. It checks queue clearing and next-turn recovery. The reported trigger time measures the microphone blocks until detection. Speaker buffers and physical stop latency require the Windows check above.
+
+The 50 negative controls include 42 simulations with 50 ms playback packets, 64 ms microphone blocks, seven delay settings, three speaker gains and two background noise levels. The replay fails on any false stop or broken recovery, fewer than 110 detections overall, or fewer than 55 detections in the validation split. These gates apply only to this fixed corpus.

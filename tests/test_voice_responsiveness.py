@@ -143,12 +143,22 @@ class VoiceResponsiveness(IsolatedAsyncioTestCase):
             rt.interrupt.assert_called_once()
             data = [np.frombuffer(rt.out_queue.get_nowait()["data"], dtype=np.int16)[0] for _ in range(3)]
             self.assertEqual(data, [1, 2, 3])
+            rt._echo.strong_voice = True
+            cb(np.full(1024, 4, dtype=np.int16), 1024, None, None)
+            await asyncio.sleep(0)
+            rt.interrupt.assert_called_once()
+            cb(np.full(1024, 5, dtype=np.int16), 1024, None, None)
+            await asyncio.sleep(0)
+            self.assertEqual(rt.interrupt.call_count, 2)
+            data = [np.frombuffer(rt.out_queue.get_nowait()["data"], dtype=np.int16)[0] for _ in range(2)]
+            self.assertEqual(data, [4, 5])
+            rt.interrupt.reset_mock()
             rt.ui.muted = True
             for _ in range(3):
                 cb(np.ones(1024, dtype=np.int16), 1024, None, None)
             await asyncio.sleep(.02)
             self.assertTrue(rt.out_queue.empty())
-            rt.interrupt.assert_called_once()
+            rt.interrupt.assert_not_called()
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
 

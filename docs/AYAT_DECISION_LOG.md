@@ -57,3 +57,9 @@ Preserve the same controller and native player. Prefer live conversational audio
 ## Dashboard and merged voice pipeline
 
 Use existing Qt controls and the existing command dispatcher. Quick commands populate the editor and require explicit submission. Keep the layout responsive without background polling. Exercise incomplete permission snapshots in native acceptance and fail the run on panel exceptions. Initialize optional pipeline handlers before any generated turn and retain the cancelled task in replay tests until cleanup finishes. Keep echo thresholds unchanged pending device measurements.
+
+## Short interruptions and initial display
+
+Use 100 Hz speech bands with a normalized waveform comparison to reject delayed speaker leakage. Two consecutive strong blocks can interrupt when the room estimate is reliable. Otherwise retain the three-block path. Reference samples remain in bounded playback history in memory. No new models, services or dependencies are required.
+
+Defer policy imports, GPU and temperature probes to the second metrics update. The first sample still publishes basic gauges. Initialize the Control Center with the requested workspace, change filters atomically and support Ctrl+F within the panel.

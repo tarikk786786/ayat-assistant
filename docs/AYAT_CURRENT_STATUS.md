@@ -129,3 +129,9 @@ The dashboard offers four editable commands when the task list is empty. Drafts 
 Linux offscreen Qt passed four sizes from 820×580 to 1920×1080, 16 captures and 180 section switches. The window appeared in 783 ms in one isolated run with boot and provider work mocked. This measures widget construction and display only. Doctor full passed 477 tests, 242 subtests, upgrade, priority and lint with five warnings. Doctor security passed. Another 38 offline checks passed with four live or hardware checks excluded.
 
 Recorded overlap replay detected 54 of 128 stops with a median trigger delay of 305 ms among detections. Eight negative controls had no false stops and playback recovered. Short interruptions remain unreliable. No microphone, Windows binary, carrier call or cloud provider was verified in this run.
+
+## Responsiveness follow-up to 4715415
+
+Recorded interruption replay improved from 54/128 to 120/128, including 61/64 validation attempts. Median trigger delay among detections changed from 305 to 265 ms. No false stops occurred across 50 controls. Next-turn recovery passed. Seven misses involved both noise and echo and one involved echo alone.
+
+Linux offscreen Qt passed four layout sizes and 180 section switches. Across five isolated runs per version the median time from window construction through the initial event pump changed from 510.3 to 360.3 ms. Boot workers and provider calls were disabled. Doctor full passed 478 tests and 242 subtests with five warnings. Upgrade, priority, lint and security checks passed. No Windows hardware or end-to-end call test was performed.

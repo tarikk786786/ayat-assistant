@@ -40,7 +40,8 @@ def controller(engine):
     return app
 
 
-async def overlap(prompt, start, echo=False, *, clip=None, noise_rms=0, playback=None):
+async def overlap(prompt, start, echo=False, *, clip=None, noise_rms=0, playback=None, delay_ms=0, echo_gain=0.15,
+                  packet_ms=64):
     # Keep a reference of the most recent 1.5 seconds even though frames
     # are replayed faster than wall clock.
     if playback is None:
@@ -73,11 +74,21 @@ async def overlap(prompt, start, echo=False, *, clip=None, noise_rms=0, playback
                     await asyncio.sleep(0.001)
             callback = device.call_args.kwargs["callback"]
             delay = None
+            cursor = 0
+            packet = round(packet_ms * 24)
+            if packet <= 0:
+                raise ValueError("Playback packet size must be positive")
             for i in range(start + len(user) // 1024 + 1):
-                ref = np.take(playback, np.arange(i * 1536, (i + 1) * 1536), mode="wrap")
-                app._echo.note_output(ref, 24000, main._pcm_level(ref))
-                app._echo._hist = app._echo._hist[-23:]
-                mic = np.interp(np.arange(1024) * 1.5, np.arange(1536), ref) * (0.15 if echo else 0)
+                while cursor < (i + 1) * 1536:
+                    ref = np.take(playback, np.arange(cursor, cursor + packet), mode="wrap")
+                    app._echo.note_output(ref, 24000, main._pcm_level(ref))
+                    cursor += packet
+                app._echo._hist = app._echo._hist[-max(1, 36000 // packet):]
+                offset = i * 1536 - round(delay_ms * 24)
+                indices = np.arange(1536) + offset
+                source = np.take(playback, indices, mode="wrap")
+                source[indices < 0] = 0
+                mic = np.interp(np.arange(1024) * 1.5, np.arange(1536), source) * (echo_gain if echo else 0)
                 if noise_rms:
                     mic += rng.normal(0, noise_rms, 1024)
                 j = (i - start) * 1024

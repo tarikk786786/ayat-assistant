@@ -2168,10 +2168,13 @@ class JarvisLive:
                     if self._echo.is_user_speech(
                         indata, SEND_SAMPLE_RATE, _pcm_level(indata)
                     ):
-                        barge_frames.append((indata.tobytes(), time.monotonic()))
-                        if len(barge_frames) == 3 and not barge_pending:
+                        strong = getattr(self._echo, "strong_voice", False) is True
+                        barge_frames.append((indata.tobytes(), time.monotonic(), strong))
+                        short = len(barge_frames) == 2 and all(frame[2] for frame in barge_frames)
+                        if (short or len(barge_frames) == 3) and not barge_pending:
                             barge_pending = True
-                            loop.call_soon_threadsafe(enqueue_pcm, tuple(barge_frames), True)
+                            packets = tuple((data, ts) for data, ts, _ in barge_frames)
+                            loop.call_soon_threadsafe(enqueue_pcm, packets, True)
                             barge_frames.clear()
                     else:
                         barge_frames.clear()

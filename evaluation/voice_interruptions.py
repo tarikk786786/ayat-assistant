@@ -37,6 +37,14 @@ async def run():
                 if name != "silence":
                     result["split"] = "validation" if name.split("_")[0] in VALIDATION else "development"
                 events.append(result)
+    # Exercise delayed speaker leakage across unequal mic and playback packets.
+    for delay in (0, 19, 32, 58, 85, 145, 250):
+        for gain in (0.15, 0.45, 0.8):
+            for noise in (0, 100):
+                event = await overlap("silence", 20, True, clip=bytes(64000), playback=ref,
+                                      delay_ms=delay, echo_gain=gain, noise_rms=noise, packet_ms=50)
+                event.update(condition="speaker_leakage", delay_ms=delay, gain=gain, noise_rms=noise)
+                events.append(event)
     control = await recovery(False)
     recovered = await recovery(True)
     positive = [r for r in events if r["prompt"] != "silence"]
@@ -69,8 +77,8 @@ if __name__ == "__main__":
     print(stats)
     sys.exit(
         int(
-            stats["detected"] < 54
-            or stats["validation_detected"] < 31
+            stats["detected"] < 110
+            or stats["validation_detected"] < 55
             or not stats["reply_control"]
             or not stats["recovered"]
             or bool(stats["false_stops"])

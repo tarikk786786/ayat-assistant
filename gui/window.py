@@ -3365,11 +3365,11 @@ class MainWindow(QMainWindow):
         self._centre_overlay(ov)
         self._memory_overlay = ov
 
-    def _hub(self):
+    def _hub(self, workspace=None):
         from gui.ayat_hub import AyatControlCenter
         ov = getattr(self, "_ayat_hub_overlay", None)
         if ov is None:
-            ov = AyatControlCenter(parent=self.centralWidget())
+            ov = AyatControlCenter(parent=self.centralWidget(), workspace=workspace)
             ov.live_tv_requested.connect(self._play_live_tv)
             self._ayat_hub_overlay = ov
         return ov
@@ -3395,7 +3395,7 @@ class MainWindow(QMainWindow):
         self._on_video_open(url, title, True, fallback_url="iptv-no-browser")
 
     def _open_workspace(self, name: str):
-        ov = self._hub()
+        ov = self._hub(name)
         ov.select_workspace(name)
         self._show_popup(ov, ov._OW, ov._OH)
 

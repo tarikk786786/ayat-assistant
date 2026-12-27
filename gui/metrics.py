@@ -100,7 +100,7 @@ class _SysMetrics:
         # Probe caches — GPU (NVML) and temperature (WMI) are the expensive
         # queries; initialise their handles once and reuse them instead of
         # rebuilding a connection on every poll.
-        self._slow_tick = 0            # gpu/temp refreshed every 3rd cycle
+        self._slow_tick = -1            # gpu/temp refreshed every 3rd cycle
         self._pynvml    = None         # cached pynvml module + device handle
         self._pynvml_h  = None
         self._pynvml_ok = None         # None=untested, False=unavailable here
@@ -118,6 +118,22 @@ class _SysMetrics:
                 pass
             time.sleep(2.0)
 
+    @staticmethod
+    def _policy_fps(cpu, vm, fps):
+        mem = vm.percent
+        try:
+            from core.resource_governor import get_resource_policy
+            from core.voice_guard import get_personality_config
+            from core.nearby_alerts import AWARENESS_MONITOR
+            policy = get_resource_policy(get_personality_config()["resource_mode"],
+                snapshot={"system_cpu_pct": cpu, "system_ram_used_pct": mem,
+                          "system_ram_total_gb": vm.total / (1024 ** 3)})["policy"]
+            fps = policy["animation_fps"]
+            AWARENESS_MONITOR.set_interval(policy["awareness_interval_sec"])
+        except Exception:
+            pass
+        return fps
+
     def _update(self):
         cpu = psutil.cpu_percent(interval=None)
         vm = psutil.virtual_memory()
@@ -131,17 +147,9 @@ class _SysMetrics:
             processes = len(psutil.pids())
         except Exception:
             pass
-        try:
-            from core.resource_governor import get_resource_policy
-            from core.voice_guard import get_personality_config
-            from core.nearby_alerts import AWARENESS_MONITOR
-            policy = get_resource_policy(get_personality_config()["resource_mode"],
-                snapshot={"system_cpu_pct": cpu, "system_ram_used_pct": mem,
-                          "system_ram_total_gb": vm.total / (1024 ** 3)})["policy"]
-            fps = policy["animation_fps"]
-            AWARENESS_MONITOR.set_interval(policy["awareness_interval_sec"])
-        except Exception:
-            pass
+        # Publish basic gauges before slower imports and device probes.
+        if self._slow_tick >= 0:
+            fps = self._policy_fps(cpu, vm, fps)
 
         nc  = psutil.net_io_counters()
         now = time.time()
