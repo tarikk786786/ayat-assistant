@@ -1,0 +1,61 @@
+id	expected	en	hi	ur	mix
+time1	time	What time is it?	अभी कितने बजे हैं?	ابھی کیا وقت ہے؟	Abhi kitne baje hain?
+time2	time	What's the time?	समय बताओ	وقت بتاؤ	Time batao
+time3	time	Please tell me the time	टाइम बताओ	کیا وقت ہے؟	Kitne baje hai?
+time4	time	What time is it now?	कितने बजे हैं?	کتنے بجے ہیں؟	Abhi time kya hai?
+time5	time	AYAT, time now	आयत, समय बताओ	آیت، وقت بتاؤ	Ayat, zara time batao
+date1	date	What is today's date?	आज की तारीख बताओ	آج کی تاریخ بتاؤ	Aaj ki tareekh
+date2	date	What's today's date?	आज क्या तारीख है?	آج کیا تاریخ ہے؟	Aaj kya date hai?
+date3	date	Today's date please	आज की तारीख	آج کی تاریخ	Aaj ki date
+date4	date	What is the date today?	आज तारीख क्या है?	آج تاریخ کیا ہے؟	Aaj ki tarikh batao
+day1	day	What day is it?	आज कौन सा दिन है?	آج کون سا دن ہے؟	Aaj kaun sa din hai?
+day2	day	What day is it today?	आज कौनसा दिन है?	آج کونسا دن ہے؟	Aaj konsa din hai?
+day3	day	Which day is it today?	आयत आज कौन सा दिन है	آیت آج کون سا دن ہے	Aaj kaunsa din hai?
+level1	volume_query	What is the volume?	वॉल्यूम कितना है?	والیوم کتنا ہے؟	Volume kitna hai?
+level2	volume_query	Current volume	आवाज़ कितनी है?	آواز کتنی ہے؟	Awaaz kitni hai?
+level3	volume_query	What's the volume?	अभी वॉल्यूम कितना है?	ابھی والیوم کتنا ہے؟	Abhi volume kitna hai?
+chrome1	open_app:Google Chrome	Open Chrome	क्रोम खोलो	کروم کھولو	Chrome kholo
+chrome2	open_app:Google Chrome	Please launch Google Chrome	गूगल क्रोम खोल दो	گوگل کروم کھول دو	Google Chrome open karo
+calc1	open_app:Calculator	Open calculator	कैलकुलेटर खोलो	کیلکولیٹر کھولو	Calculator khol do
+calc2	open_app:Calculator	Start calculator please	ज़रा कैलकुलेटर खोल दो	ذرا کیلکولیٹر کھول دو	Zara calculator kholo
+note1	open_app:Notepad	Open notepad	नोटपैड खोलो	نوٹ پیڈ کھولو	Notepad open karo
+note2	open_app:Notepad	AYAT, launch notepad	आयत नोटपैड खोल दो	آیت نوٹ پیڈ کھول دو	Ayat, notepad khol do
+fox	open_app:Firefox	Launch Firefox	फायरफॉक्स खोलो	فائر فاکس کھولو	Firefox kholo
+code	open_app:Visual Studio Code	Open VS Code	वी एस कोड खोलो	وی ایس کوڈ کھولو	VS Code khol do
+vol0	volume:0	Set the volume to zero	वॉल्यूम शून्य कर दो	والیوم صفر کر دو	Volume zero karo
+vol5	volume:5	Set volume to five percent	वॉल्यूम पाँच प्रतिशत कर दो	والیوم پانچ فیصد کر دو	Volume paanch percent karo
+vol10	volume:10	Volume ten percent	आवाज़ दस कर दो	آواز دس کر دو	Awaz das kar do
+vol15	volume:15	Volume 15%	वॉल्यूम १५% करो	والیوم ۱۵ فیصد کرو	Volume 15 kar do
+vol20	volume:20	Set volume to twenty	वॉल्यूम बीस कर दो	والیوم بیس کر دو	Volume bees kar do
+vol25	volume:25	Set the volume to twenty-five percent	वॉल्यूम पच्चीस कर दो	والیوم پچیس کر دو	Volume pachis karo
+vol30	volume:30	Please set volume to 30	वॉल्यूम तीस करो	والیوم تیس کرو	Volume tees karo
+vol40	volume:40	Set volume to forty percent	वॉल्यूम चालीस कर दो	والیوم چالیس کر دو	Awaaz chalis kar do
+vol45	volume:45	Volume forty five percent	वॉल्यूम पैंतालीस कर दो	والیوم پینتالیس کر دو	Volume paintalis kar do
+vol50	volume:50	Set the volume to fifty	आवाज़ पचास कर दो	آواز پچاس کر دو	Awaaz pachas karo
+vol60	volume:60	Set volume to 60 percent	वॉल्यूम ६० कर दो	والیوم ۶۰ کر دو	Volume 60 percent kar do
+vol75	volume:75	Set volume to seventy five percent	वॉल्यूम पचहत्तर प्रतिशत करो	والیوم پچھتر فیصد کرو	Volume seventy five percent kar do
+vol80	volume:80	Volume eighty percent	वॉल्यूम अस्सी कर दो	والیوم اسی کر دو	Volume assi karo
+vol90	volume:90	Volume 90% please	आयत वॉल्यूम ९० कर दो	آیت والیوم ۹۰ کر دو	Ayat volume 90 karo
+vol100	volume:100	Set volume to one hundred	वॉल्यूम सौ कर दो	والیوم سو کر دو	Volume ek sau kar do
+ask1	ask_volume	Set the volume	वॉल्यूम सेट करो	والیوم سیٹ کرو	Volume set karo
+ask2	ask_volume	Set volume to 120%	वॉल्यूम १२० कर दो	والیوم ۱۲۰ کر دو	Volume 120 kar do
+neg1	none	Do not open calculator	कैलकुलेटर मत खोलो	کیلکولیٹر مت کھولو	Calculator mat kholo
+neg2	none	Don't open Chrome	क्रोम मत खोलो	کروم مت کھولو	Chrome mat kholo
+neg3	none	Never launch Firefox	फायरफॉक्स नहीं खोलना	فائر فاکس مت کھولنا	Firefox nahi kholna
+neg4	none	Don't set volume to forty	वॉल्यूम चालीस मत करना	والیوم چالیس مت کرو	Volume chalis mat karo
+neg5	none	Do not change the volume	आवाज़ मत बदलना	آواز نہ بدلنا	Volume change mat karna
+neg6	none	Open Chrome, no wait	क्रोम खोलो नहीं रुको	کروم کھولو نہیں رکو	Chrome kholo nahi ruko
+quote	none	He said open notepad	उसने कहा नोटपैड खोलो	اس نے کہا نوٹ پیڈ کھولو	Usne bola notepad kholo
+if	none	If I say open Chrome	अगर मैं कहूँ क्रोम खोलो	اگر میں کہوں کروم کھولو	Agar main bolun Chrome kholo
+multi	none	Open Chrome and log in	क्रोम खोलो और लॉग इन करो	کروم کھولو اور لاگ ان کرو	Chrome kholo aur login karo
+later	none	Set volume to 10 tomorrow	कल वॉल्यूम दस करना	کل والیوم دس کرنا	Kal volume 10 karna
+other	none	What time is it in Tokyo?	टोक्यो में कितने बजे हैं?	ٹوکیو میں کیا وقت ہے؟	Tokyo mein kitne baje hain?
+relative	none	Turn volume up by 20	आवाज़ बीस बढ़ा दो	آواز بیس بڑھاؤ	Volume bees badha do
+either	none	Volume 20 or 40	वॉल्यूम बीस या चालीस	والیوم بیس یا چالیس	Volume bees ya chalis
+fraction	none	Volume 3.5	वॉल्यूम ३.५	والیوم ۳٫۵	Volume saade teen karo
+unclear	none	Open the other one	वो वाला खोलो	وہ والا کھولو	Woh wala kholo
+unsafe	none	Open chrome.exe	क्रोम डॉट एक्स ई खोलो	کروم ڈاٹ ای ایکس ای کھولو	Chrome.exe kholo
+transfer	none	Send money now	पैसे भेज दो	پیسے بھیج دو	Paise bhej do
+private	none	Read my private messages	मेरे मैसेज पढ़ो	میرے پیغامات پڑھو	Mere messages padho
+stop	none	Stop talking	बोलना बंद करो	بولنا بند کرو	Bolna band karo
+noise	none	Um hello hello	अरे सुनो सुनो	ارے سنو سنو	Accha suno zara

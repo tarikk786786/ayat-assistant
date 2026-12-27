@@ -40,13 +40,17 @@ def controller(engine):
     return app
 
 
-async def overlap(prompt, start, echo=False):
+async def overlap(prompt, start, echo=False, *, clip=None, noise_rms=0, playback=None):
     # Keep a reference of the most recent 1.5 seconds even though frames
     # are replayed faster than wall clock.
-    playback = np.frombuffer(
-        speech("en-us+f3", "One two three four five six seven eight nine ten.", 24000), "<i2"
-    )
-    user = np.frombuffer(speech("en-us", prompt), "<i2") if prompt else np.zeros(16000)
+    if playback is None:
+        playback = np.frombuffer(
+            speech("en-us+f3", "One two three four five six seven eight nine ten.", 24000), "<i2"
+        )
+    if clip is None:
+        clip = speech("en-us", prompt) if prompt else bytes(32000)
+    user = np.frombuffer(clip, "<i2")
+    rng = np.random.default_rng(2026)
     active = np.flatnonzero(np.abs(user.astype(float)) > 655)
     onset = int(active[0]) if len(active) else 0
     app = controller(Mock())
@@ -69,6 +73,8 @@ async def overlap(prompt, start, echo=False):
                 app._echo.note_output(ref, 24000, main._pcm_level(ref))
                 app._echo._hist = app._echo._hist[-23:]
                 mic = np.interp(np.arange(1024) * 1.5, np.arange(1536), ref) * (0.15 if echo else 0)
+                if noise_rms:
+                    mic += rng.normal(0, noise_rms, 1024)
                 j = (i - start) * 1024
                 if j >= 0:
                     part = user[j : j + 1024]

@@ -42,3 +42,7 @@ Refresh provider settings once per chain selection. Temporarily skip compatible 
 ### Voice measurement and interruption recovery
 
 Use a guided external Windows Core Audio meter check with human grades and no raw audio storage. Keep optional offline Whisper and eSpeak replay separate from production. Normalize sounddevice mono buffers and send the local cancellation boundary to the playback receiver. Only the pipeline integrity hash changed after the original hashes passed verification. Preserve model defaults, Gemini Live and echo thresholds pending physical trials.
+
+### Multilingual benchmark and early interruptions
+
+Use whole-command number words and conservative volume syntax. Permit strong distinct speech during echo calibration and retain consecutive-block confirmation. Store public English Stop clips with attribution, ignore private recordings, and keep evaluation dependencies separate. Retain existing recognition defaults because neither tested model demonstrated reliable multilingual recognition.

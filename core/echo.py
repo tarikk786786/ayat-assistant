@@ -87,7 +87,9 @@ _BLOCKS_NOISY = 12    # ~770 ms when the room is this hard
 
 _FLOOR_WINDOW = 60    # blocks kept to characterise the room's echo
 _FLOOR_Q = 35         # percentile taken as "typical echo here"
-_WARMUP = 16          # blocks (~1 s) of listening before judging anyone
+_WARMUP = 16          # blocks (~1 s) to establish the normal echo floor
+_WARMUP_LEVEL = 0.16   # stronger evidence required until the room is calibrated
+_WARMUP_RESIDUAL = 0.26
 _RELEARN_RUN = 28     # a 'voice' lasting this long means the room changed
 
 
@@ -245,18 +247,14 @@ class EchoGuard:
 
             # Learning happens in two stages, and the order matters both times.
             #
-            # While warming up, learn from EVERY block. Judging first is a trap:
-            # in a poor room the very first echo block already sits above any
-            # sensible starting bar, so it would be called a voice, never be
-            # learned from, and the room would stay mis-characterised forever.
-            #
-            # Once warm, learn only from blocks BELOW the bar. Feeding the
-            # user's own blocks back in is the opposite trap: they lift the
-            # threshold over themselves and the guard goes deaf to the very
-            # thing it is watching for.
+            # A short "stop" can finish during calibration. Avoid training
+            # the echo baseline on loud blocks that playback explains poorly.
+            # The controller still requires three consecutive positive blocks.
             warming = len(self._residuals) < _WARMUP
-            thr = self.threshold
-            speech = (not warming) and best_res >= thr
+            if warming:
+                speech = level > _WARMUP_LEVEL and best_res >= _WARMUP_RESIDUAL
+            else:
+                speech = best_res >= self.threshold
 
             if speech:
                 self._run += 1

@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Callable
 
 
 @dataclass(frozen=True)
@@ -15,28 +15,33 @@ class Command:
 
 
 _QUERIES = {
-    "time": ("time", "time now", "what time is it", "what's the time", "what is the time",
+    "time": ("time", "time now", "tell me the time", "what time is it now", "abhi time kya hai", "what time is it", "what's the time", "what is the time",
              "time batao", "abhi kitne baje hain", "kitne baje hai", "kitne baje hain",
              "अभी कितने बजे हैं", "कितने बजे हैं", "समय बताओ", "टाइम बताओ",
              "وقت بتاؤ", "ابھی کیا وقت ہے", "کیا وقت ہے", "کتنے بجے ہیں"),
-    "date": ("date today", "today's date", "what is today's date", "what's today's date",
+    "date": ("date today", "what is the date today", "आज तारीख क्या है", "آج تاریخ کیا ہے", "today's date", "what is today's date", "what's today's date",
              "aaj ki date", "aaj ki tareekh", "aaj kya date hai", "aaj ki tarikh batao",
              "आज की तारीख", "आज की तारीख बताओ", "आज क्या तारीख है",
              "آج کی تاریخ", "آج کیا تاریخ ہے", "آج کی تاریخ بتاؤ"),
-    "day": ("what day is it", "what day is it today", "aaj kaun sa din hai",
+    "day": ("what day is it", "which day is it today", "आज कौनसा दिन है", "آج کونسا دن ہے", "aaj kaunsa din hai", "what day is it today", "aaj kaun sa din hai",
             "aaj konsa din hai", "आज कौन सा दिन है", "آج کون سا دن ہے"),
-    "volume_query": ("what is the volume", "current volume", "volume kitna hai",
+    "volume_query": ("what is the volume", "current volume", "what's the volume", "abhi volume kitna hai",
+                     "आवाज़ कितनी है", "آواز کتنی ہے", "awaaz kitni hai", "awaz kitni hai",
+                     "अभी वॉल्यूम कितना है", "ابھی والیوم کتنا ہے", "volume kitna hai",
                      "वॉल्यूम कितना है", "والیوم کتنا ہے"),
 }
 _APPS = {
+    "गूगल क्रोम": "Google Chrome", "گوگل کروم": "Google Chrome",
+    "फायरफॉक्स": "Firefox", "فائر فاکس": "Firefox",
+    "वी एस कोड": "Visual Studio Code", "وی ایس کوڈ": "Visual Studio Code",
     "chrome": "Google Chrome", "google chrome": "Google Chrome", "क्रोम": "Google Chrome",
     "کروم": "Google Chrome", "firefox": "Firefox", "notepad": "Notepad", "नोटपैड": "Notepad",
     "نوٹ پیڈ": "Notepad", "calculator": "Calculator", "कैलकुलेटर": "Calculator",
     "کیلکولیٹر": "Calculator", "vs code": "Visual Studio Code", "vscode": "Visual Studio Code",
     "visual studio code": "Visual Studio Code",
 }
-_VOLUME = r"(?:volume|वॉल्यूम|वॉल्युम|والیوم)"
-_LEVEL = r"(\d{1,3})(?: ?(?:%|percent|प्रतिशत|فیصد))?"
+_VOLUME = r"(?:volume|वॉल्यूम|वॉल्युम|والیوم|awaaz|awaz|आवाज़|آواز)"
+_LEVEL = r"(.+?)(?: ?(?:%|٪|percent|प्रतिशत|فیصد))?"
 _SET = re.compile(rf"(?:(?:set (?:the )?)?{_VOLUME} (?:to )?{_LEVEL}"
                   r"(?: (?:kar do|karo|कर दो|करो|کر دو|کرو))?)")
 _OPEN = re.compile(r"(?:(?:open|launch|start) (.+)|(.+) (?:kholo|khol do|open karo|खोलो|खोल दो|کھولو|کھول دو))")
@@ -63,12 +68,23 @@ def parse(text: str) -> Command | None:
     if match:
         name = _APPS.get(match[1] or match[2])
         return Command("open_app", name) if name else None
-    level = _SET.fullmatch(line)
-    if level:
-        value = int(level[1])
-        return Command("volume", str(value)) if value <= 100 else Command("ask_volume")
     if re.fullmatch(rf"(?:set (?:the )?{_VOLUME}|{_VOLUME} (?:set karo|सेट करो|سیٹ کرو))", line):
         return Command("ask_volume")
+    level = _SET.fullmatch(line)
+    if level:
+        token = level[1]
+        if token.isdecimal() and len(token) <= 3:
+            value = int(token)
+        else:
+            # "Awaaz do" can mean "call out". Require an explicit unit or
+            # action ending for worded levels unless "set" is explicit.
+            if level.end(1) == len(line) and not line.startswith("set "):
+                return None
+            from core.volume_words import NUMBERS
+            value = NUMBERS.get(token)
+            if value is None:
+                return None
+        return Command("volume", str(value)) if value <= 100 else Command("ask_volume")
     return None
 
 

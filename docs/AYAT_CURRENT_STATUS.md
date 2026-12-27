@@ -108,3 +108,7 @@ For “kitne baje hain?” the desktop text handler through an in-memory log too
 The [synthetic speech replay](../reports/AYAT_VOICE_REPLAY.md) exposed a microphone shape error and lost follow-up audio after pipeline cancellation. Both were corrected. Interruption detection was 7/16 overall and 7/8 after at least 1.28 seconds. No false stops occurred in eight silent or echo-only controls. Short early interruptions remain unreliable. Exact local command matches were 2/15 with Tiny and 4/15 with Base on generated voices. No Windows, live cloud or human voice result is claimed. Follow the [Windows check](AYAT_VOICE_CHECK.md) before choosing a new model or changing echo thresholds.
 
 Linux checks passed AYAT Doctor full (185 tests, 242 subtests, five warnings, upgrade, priority and lint), Doctor security and 14 separate call and voice checks. One hardware-only check was deselected. A second candidate interruption replay matched the first.
+
+## Multilingual voice benchmark
+
+The [voice benchmark](../reports/AYAT_VOICE_BENCHMARK.md) covers 240 written cases and 128 human Stop replays. The updated parser matched all written cases. Interruptions improved from 31 to 54 detections. Multilingual synthetic recognition and simultaneous echo and noise remain weak. Doctor full passed 457 tests and 242 subtests with five warnings. Doctor security passed. Windows hardware and live provider testing remain pending.
