@@ -1206,10 +1206,21 @@ class AyatControlCenter(QWidget):
                     return {"resources": get_resource_policy(get_personality_config()["resource_mode"]),
                             "diagnostics": full_diagnostics()}
                 self._run_async(o17, _measure, "Measuring CPU, RAM, storage, audio & dependencies...")
+            def _open_wb():
+                from gui.live_workbench_panel import NativeLiveWorkbench
+                wb = getattr(self, "_native_wb_win", None)
+                if wb is None:
+                    wb = NativeLiveWorkbench()
+                    wb.resize(860, 560)
+                    self._native_wb_win = wb
+                wb.show()
+                wb.raise_()
+                wb.refresh_async()
             l.addLayout(self._row(
                 self._btn("MEASURE DIAGNOSTICS", _d_ref),
                 self._btn("RUN SYSTEM DOCTOR", lambda: self._run_async(o17, lambda: __import__("core.system_diagnostics", fromlist=["x"]).run_system_doctor(), "Running integrated System Doctor (SQLite, ports, ARI, brain)...")),
                 self._btn("PRUNE OLD BACKUPS", lambda: self._run_async(o17, lambda: __import__("core.system_diagnostics", fromlist=["x"]).prune_storage(), "Pruning old backups...") if self._confirm("Prune backups", "Delete backups past retention limits?") else None),
+                self._btn("LIVE WORKBENCH", _open_wb),
             ))
             l.addWidget(o17, 1); self._tab_loaders[16] = _d_ref
 
