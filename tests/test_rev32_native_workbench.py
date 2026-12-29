@@ -66,7 +66,7 @@ class TestRev32NativeWorkbench(unittest.TestCase):
         app = QApplication.instance() or QApplication([])
         self.assertIsNotNone(app)
         wb = NativeLiveWorkbench()
-        self.assertEqual(wb._tabs.count(), 4)
+        self.assertEqual(wb._tabs.count(), 6)
         wb._apply_snapshot({
             "primary_app": "python-pyqt6-native",
             "brain_integrity_ok": True,

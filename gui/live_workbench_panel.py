@@ -1,18 +1,24 @@
-"""Lazy-loaded native PyQt6 Live Workbench panel (Rev32 additive extension).
+"""Lazy-loaded native PyQt6 Live Workbench panel (Rev33 additive extension).
 
 Matches existing AYAT native styling (gui.theme.C, gui.style.hud_font).
-All refreshes and optional loopback CDP captures run on daemon background threads
-and deliver results through Qt signals — never blocking the Qt main thread.
+Provides:
+  - Event-driven stream with 10 filters (All/Live/Past/Upcoming/Trending/Updates/Required/Automations/Logs/Errors)
+  - Feature-to-UI Registry with truthful capability states
+  - Separate AYAT process RSS / private memory / threads vs Total System RAM
+  - Devices & Logs, API & Recovery, and read-only loopback CDP Live Preview (960x540)
+All refreshes and optional CDP captures run on daemon threads via Qt signals.
 """
 from __future__ import annotations
 
 import json
+import os
 import threading
 from typing import Any
 
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import (
+    QComboBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -23,8 +29,29 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from core.event_bus import EVENT_BUS, FILTER_CATEGORIES
 from gui.style import hud_font
 from gui.theme import C
+
+
+def _process_footprint() -> dict[str, Any]:
+    """Measure AYAT process memory separately from total system RAM."""
+    try:
+        import psutil
+
+        proc = psutil.Process(os.getpid())
+        mem = proc.memory_info()
+        vm = psutil.virtual_memory()
+        return {
+            "ayat_rss_mib": round(mem.rss / (1024 * 1024), 2),
+            "ayat_private_mib": round(getattr(mem, "private", getattr(mem, "vms", 0)) / (1024 * 1024), 2),
+            "ayat_threads": proc.num_threads(),
+            "system_total_mib": round(vm.total / (1024 * 1024), 1),
+            "system_free_mib": round(vm.available / (1024 * 1024), 1),
+            "system_used_pct": vm.percent,
+        }
+    except Exception:
+        return {"error": "psutil unavailable"}
 
 
 class NativeLiveWorkbench(QWidget):
@@ -32,6 +59,7 @@ class NativeLiveWorkbench(QWidget):
 
     _snapshot_ready = pyqtSignal(dict)
     _preview_ready = pyqtSignal(bytes, str)
+    _event_pushed = pyqtSignal(dict)
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -47,7 +75,7 @@ class NativeLiveWorkbench(QWidget):
         root.setSpacing(6)
 
         header = QHBoxLayout()
-        title = QLabel("LIVE WORKBENCH — TASKS · PACKS · DEVICES · PREVIEW")
+        title = QLabel("LIVE WORKBENCH — EVENTS · REGISTRY · METRICS · PREVIEW")
         title.setFont(hud_font(11))
         title.setStyleSheet(f"color: {C.PRI};")
         self._status = QLabel("IDLE (on-demand)")
@@ -61,10 +89,27 @@ class NativeLiveWorkbench(QWidget):
 
         self._tabs = QTabWidget()
         self._packs_out = self._readonly_text()
+        self._events_out = self._readonly_text()
+        self._registry_out = self._readonly_text()
         self._devices_out = self._readonly_text()
         self._health_out = self._readonly_text()
 
+        # Tab 1: Events with 10 practical filters
+        events_tab = QWidget()
+        e_layout = QVBoxLayout(events_tab)
+        e_row = QHBoxLayout()
+        self._event_filter = QComboBox()
+        self._event_filter.addItems(list(FILTER_CATEGORIES))
+        self._event_filter.currentTextChanged.connect(lambda _t: self._render_events())
+        e_row.addWidget(QLabel("Filter:"))
+        e_row.addWidget(self._event_filter)
+        e_row.addStretch(1)
+        e_layout.addLayout(e_row)
+        e_layout.addWidget(self._events_out, 1)
+
+        self._tabs.addTab(events_tab, "Live Events")
         self._tabs.addTab(self._packs_out, "Tasks & Packs")
+        self._tabs.addTab(self._registry_out, "Feature Registry")
         self._tabs.addTab(self._devices_out, "Devices & Logs")
         self._tabs.addTab(self._health_out, "API & Recovery")
 
@@ -93,6 +138,10 @@ class NativeLiveWorkbench(QWidget):
 
         self._snapshot_ready.connect(self._apply_snapshot)
         self._preview_ready.connect(self._apply_preview)
+        self._event_pushed.connect(lambda _e: self._render_events())
+        self._unsub = EVENT_BUS.subscribe(lambda evt: self._event_pushed.emit(evt))
+        self.destroyed.connect(lambda *_: self._unsub())
+        self._render_events()
 
     @staticmethod
     def _readonly_text() -> QPlainTextEdit:
@@ -101,15 +150,27 @@ class NativeLiveWorkbench(QWidget):
         box.setFont(hud_font(9))
         return box
 
+    def _render_events(self) -> None:
+        cat = self._event_filter.currentText() or "All"
+        events = EVENT_BUS.query(cat, limit=100)
+        self._events_out.setPlainText(json.dumps({
+            "filter": cat,
+            "stats": EVENT_BUS.stats(),
+            "events": events,
+        }, indent=2))
+
     def refresh_async(self) -> None:
         self._status.setText("Refreshing...")
 
         def _work() -> None:
             from core.api_key_health import get_provider_health_snapshot
+            from core.feature_registry import get_feature_registry
             from core.native_activity import get_native_activity_snapshot
 
             snap = get_native_activity_snapshot()
             snap["provider_health"] = get_provider_health_snapshot()
+            snap["feature_registry"] = get_feature_registry()
+            snap["process_footprint"] = _process_footprint()
             self._snapshot_ready.emit(snap)
 
         threading.Thread(target=_work, daemon=True, name="ayat-wb-refresh").start()
@@ -121,9 +182,11 @@ class NativeLiveWorkbench(QWidget):
             "primary_app": snap.get("primary_app"),
             "brain_integrity_ok": snap.get("brain_integrity_ok"),
             "emergency_stopped": stopped,
+            "process_footprint": snap.get("process_footprint"),
             "staged_runtimes": snap.get("staged_runtimes"),
             "packs": snap.get("packs"),
         }, indent=2))
+        self._registry_out.setPlainText(json.dumps(snap.get("feature_registry") or [], indent=2))
         self._devices_out.setPlainText(json.dumps({
             "paired_status_devices": snap.get("paired_status_devices"),
             "devices": snap.get("devices"),
@@ -132,6 +195,7 @@ class NativeLiveWorkbench(QWidget):
             "provider_health": snap.get("provider_health"),
             "note": "No secrets or raw API keys are ever displayed here.",
         }, indent=2))
+        self._render_events()
 
     def capture_preview_async(self) -> None:
         port_text = self._cdp_port.text().strip()
