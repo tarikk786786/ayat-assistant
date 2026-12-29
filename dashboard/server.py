@@ -904,6 +904,34 @@ class DashboardServer:
             return _valid(req.headers.get("authorization", "")
                           .removeprefix("Bearer ").strip())
 
+        _controller_epoch = 0
+        _max_json_bytes = 64 * 1024
+
+        async def _read_bounded_json(req: Request, max_bytes: int = _max_json_bytes, timeout_s: float = 10.0):
+            """Read & parse JSON with explicit byte limit and deadline (Rev29 ingress guard)."""
+            import json as _json
+
+            cl = req.headers.get("content-length")
+            if cl is not None:
+                try:
+                    if int(cl) > max_bytes:
+                        return None, JSONResponse({"error": "Payload too large"}, status_code=413)
+                except ValueError:
+                    return None, JSONResponse({"error": "Invalid Content-Length"}, status_code=400)
+            try:
+                raw = await asyncio.wait_for(req.body(), timeout=timeout_s)
+            except asyncio.TimeoutError:
+                return None, JSONResponse({"error": "Request body timeout"}, status_code=408)
+            if len(raw) > max_bytes:
+                return None, JSONResponse({"error": "Payload too large"}, status_code=413)
+            try:
+                data = _json.loads(raw.decode("utf-8"))
+            except Exception:
+                return None, JSONResponse({"error": "Invalid JSON"}, status_code=400)
+            if not isinstance(data, dict):
+                return None, JSONResponse({"error": "JSON object required"}, status_code=400)
+            return data, None
+
         def _who(req: Request) -> str:
             """The client address a throttle counts against."""
             return (getattr(getattr(req, "client", None), "host", "") or "unknown")
@@ -1067,7 +1095,12 @@ class DashboardServer:
         async def command(req: Request):
             if not _auth(req):
                 return JSONResponse({"error": "Unauthorized"}, status_code=401)
-            body  = await req.json()
+            epoch_at_admission = _controller_epoch
+            body, err = await _read_bounded_json(req)
+            if err is not None:
+                return err
+            if _controller_epoch != epoch_at_admission:
+                return JSONResponse({"error": "Controller state changed during request"}, status_code=409)
             token = req.headers.get("authorization", "").removeprefix("Bearer ").strip()
             enc   = body.get("enc", "")
             if enc:
@@ -1257,12 +1290,87 @@ class DashboardServer:
 
         @app.post("/api/call/emergency-stop")
         async def call_estop_ep(req: Request):
+            nonlocal _controller_epoch
             if not _auth(req):
                 return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            _controller_epoch += 1
+            from core.device_status_v1 import DEVICE_STATUS_HUB
+            DEVICE_STATUS_HUB.clear_all("emergency_stop")
             from core.call_manager import CALL_MANAGER
             res = CALL_MANAGER.emergency_stop()
             await self.broadcast({"type": "call_state", "data": CALL_MANAGER.snapshot()})
             return JSONResponse(res)
+
+        @app.post("/api/controller/stop")
+        async def controller_stop_ep(req: Request):
+            """Dedicated empty-body Stop bypassing JSON reader parsing (Rev29 contract)."""
+            nonlocal _controller_epoch
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            _controller_epoch += 1
+            from core.device_status_v1 import DEVICE_STATUS_HUB
+            from core.security_hub import trigger_emergency_stop
+            revoked = DEVICE_STATUS_HUB.clear_all("controller_stop")
+            trigger_emergency_stop("dashboard /api/controller/stop")
+            return JSONResponse({"ok": True, "stopped": True, "epoch": _controller_epoch, "devices_cleared": revoked})
+
+        @app.get("/api/device/sessions")
+        async def device_v1_sessions_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            from core.device_status_v1 import DEVICE_STATUS_HUB
+            return JSONResponse({"ok": True, "sessions": DEVICE_STATUS_HUB.list_sessions()})
+
+        @app.post("/api/device/pair")
+        async def device_v1_pair_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            from core.device_status_v1 import DEVICE_CONSENT_HEADER, DEVICE_STATUS_HUB
+            if req.headers.get("x-ayat-device-consent", "").strip() != DEVICE_CONSENT_HEADER:
+                return JSONResponse({"error": "Missing X-AYAT-Device-Consent: local-status-only"}, status_code=403)
+            body, err = await _read_bounded_json(req, max_bytes=4096)
+            if err is not None:
+                return err
+            if set(body.keys()) != {"label", "publicKey"}:
+                return JSONResponse({"error": "Exact fields label and publicKey required"}, status_code=400)
+            tok = req.headers.get("authorization", "").removeprefix("Bearer ").strip()
+            res = DEVICE_STATUS_HUB.pair(str(body["label"]), str(body["publicKey"]), owner_tag=tok[:16])
+            return JSONResponse(res, status_code=200 if res.get("ok") else int(res.get("code", 400)))
+
+        @app.post("/api/device/status")
+        async def device_v1_status_ep(req: Request):
+            from core.device_status_v1 import DEVICE_PROTOCOL, DEVICE_STATUS_HUB
+            if req.headers.get("x-ayat-device-protocol", "").strip() != DEVICE_PROTOCOL:
+                return JSONResponse({"error": "Missing X-AYAT-Device-Protocol: ayat.device.v1"}, status_code=400)
+            body, err = await _read_bounded_json(req, max_bytes=4096)
+            if err is not None:
+                return err
+            if set(body.keys()) != {"id", "counter", "signature"}:
+                return JSONResponse({"error": "Exact fields id, counter and signature required"}, status_code=400)
+            from core.security_hub import is_emergency_stopped
+            stopped = is_emergency_stopped()
+            res = DEVICE_STATUS_HUB.check_status(
+                str(body["id"]),
+                body["counter"],
+                str(body["signature"]),
+                ready=not stopped,
+                emergency_stopped=stopped,
+            )
+            return JSONResponse(res, status_code=200 if res.get("ok") else int(res.get("code", 403)))
+
+        @app.post("/api/device/revoke")
+        async def device_v1_revoke_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            from core.device_status_v1 import DEVICE_STATUS_HUB
+            body, err = await _read_bounded_json(req, max_bytes=2048)
+            if err is not None:
+                return err
+            if set(body.keys()) != {"id"}:
+                return JSONResponse({"error": "Exact field id required"}, status_code=400)
+            tok = req.headers.get("authorization", "").removeprefix("Bearer ").strip()
+            res = DEVICE_STATUS_HUB.revoke(str(body["id"]), owner_tag=tok[:16])
+            return JSONResponse(res, status_code=200 if res.get("ok") else int(res.get("code", 404)))
 
         @app.get("/api/call/history")
         async def call_history_ep(req: Request):

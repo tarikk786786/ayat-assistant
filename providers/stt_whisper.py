@@ -41,12 +41,29 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
+import subprocess
+import tempfile
 import time
 from importlib.util import find_spec
+from pathlib import Path
 from typing import Optional
 
 from . import audio
 from .base import DEFAULT_CAPS, Field
+
+_NON_SPEECH_RE = re.compile(
+    r"^\s*(?:\[(?:blank_audio|silence|music|noise|inaudible|no speech)\]|\((?:silence|music|noise|inaudible|no speech)\))\s*[.!]?\s*$",
+    re.IGNORECASE,
+)
+_MAX_WHISPER_CLI_OUT = 1024 * 1024
+_MAX_TRANSCRIPT_BYTES = 16 * 1024
+
+
+def _safe_whisper_env() -> dict[str, str]:
+    """Minimal environment for whisper-cli.exe without leaking API keys."""
+    allowed = ("SYSTEMROOT", "WINDIR", "PATH", "TEMP", "TMP", "HOME", "USERPROFILE", "LANG", "LC_ALL")
+    return {k: v for k, v in os.environ.items() if k.upper() in allowed}
 
 # Ordered small to large. Every one of them is multilingual except the `.en`
 # variants, which are deliberately not offered: this assistant is not an English
@@ -86,6 +103,9 @@ class WhisperSTT:
         self.base_url = (cfg.get("base_url") or "").strip()
         self.api_key = (cfg.get("api_key") or "").strip()
         self.download_root = (cfg.get("download_root") or "").strip() or None
+        self.whisper_cli_path = (cfg.get("whisper_cli_path") or "").strip()
+        self.whisper_model_path = (cfg.get("whisper_model_path") or "").strip()
+        self.vad_model_path = (cfg.get("vad_model_path") or "").strip()
         self._model = None
         self._load_lock = asyncio.Lock()
         # Set by each recognition: the language Whisper heard, as a code like
@@ -201,6 +221,71 @@ class WhisperSTT:
         print(f"[STT] ignoring language guess {code} ({confidence:.0%}, "
               f"{len(text)} chars) - keeping {self.detected_language}")
 
+    # ── whisper.cpp CLI (Rev30 pinned CPU + Silero VAD backend) ──────────────
+    def _resolve_whisper_cpp(self) -> tuple[Path, Path, Path | None]:
+        from core.runtime_pins import default_rev30_runtime_dir
+
+        rt = default_rev30_runtime_dir()
+        cli = Path(self.whisper_cli_path) if self.whisper_cli_path else (rt / "whisper" / "whisper-cli.exe")
+        model = Path(self.whisper_model_path) if self.whisper_model_path else (rt / "models" / "ggml-base.bin")
+        vad = Path(self.vad_model_path) if self.vad_model_path else (rt / "models" / "ggml-silero-v6.2.0.bin")
+        if not cli.is_file() or cli.is_symlink():
+            raise RuntimeError(f"whisper-cli binary not found: {cli}")
+        if not model.is_file() or model.is_symlink():
+            raise RuntimeError(f"whisper.cpp model not found: {model}")
+        return cli, model, (vad if vad.is_file() and not vad.is_symlink() else None)
+
+    def _whisper_cpp_blocking(self, pcm: bytes, sample_rate: int, timeout_s: float = 60.0) -> str:
+        cli, model, vad = self._resolve_whisper_cpp()
+        pcm_16k = audio.resample(pcm, sample_rate, 16_000) if sample_rate != 16_000 else pcm
+        wav_bytes = audio.to_wav(pcm_16k, rate=16_000)
+        with tempfile.TemporaryDirectory(prefix="ayat-wcpp-") as td:
+            in_wav = Path(td) / "input.wav"
+            out_prefix = Path(td) / "recognized"
+            in_wav.write_bytes(wav_bytes)
+            args = [
+                str(cli),
+                "-m", str(model),
+                "-f", str(in_wav),
+                "-l", self.language or "auto",
+                "-otxt",
+                "-of", str(out_prefix),
+                "-nt",
+                "-np",
+                "-t", str(_threads()),
+            ]
+            if vad is not None:
+                args.extend(["--vad", "--vad-model", str(vad)])
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            proc = subprocess.run(
+                args,
+                cwd=td,
+                env=_safe_whisper_env(),
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=timeout_s,
+                check=False,
+                creationflags=creationflags,
+            )
+            if len(proc.stdout) + len(proc.stderr) > _MAX_WHISPER_CLI_OUT:
+                raise RuntimeError("whisper-cli output limit exceeded")
+            if proc.returncode != 0:
+                raise RuntimeError(f"whisper-cli exited with code {proc.returncode}")
+            txt_path = Path(str(out_prefix) + ".txt")
+            if not txt_path.is_file() or txt_path.is_symlink():
+                return ""
+            raw = txt_path.read_bytes()
+            if len(raw) > _MAX_TRANSCRIPT_BYTES:
+                raise RuntimeError("whisper-cli transcript limit exceeded")
+            text = raw.decode("utf-8", errors="strict").strip()
+            if not text or _NON_SPEECH_RE.match(text):
+                return ""
+            if len(text) > 1000:
+                text = text[:1000].rstrip()
+            if self.language:
+                self._accept_language(self.language, 1.0, text)
+            return text
+
     # ── hosted ───────────────────────────────────────────────────────────────
     def _api_blocking(self, pcm: bytes, sample_rate: int) -> str:
         import httpx
@@ -242,6 +327,8 @@ class WhisperSTT:
 
         if self.backend == "api":
             return await asyncio.to_thread(self._api_blocking, pcm, sample_rate)
+        if self.backend == "whisper_cpp":
+            return await asyncio.to_thread(self._whisper_cpp_blocking, pcm, sample_rate)
 
         await self._ensure_model(log)
         samples = audio.to_float32(
@@ -288,6 +375,13 @@ class WhisperSTT:
             if not self.base_url:
                 return False, "No address set."
             return True, "Will be checked on first use."
+        if self.backend == "whisper_cpp":
+            try:
+                cli, model, vad = self._resolve_whisper_cpp()
+                vad_note = " + Silero VAD" if vad is not None else ""
+                return True, f"whisper.cpp ({model.name}{vad_note}) at {cli.name}"
+            except Exception as e:
+                return False, str(e)
         if find_spec("faster_whisper") is None:
             return False, "faster-whisper is not installed."
         return True, (f"{self.model_name} on {self.device} "
@@ -315,6 +409,9 @@ PROVIDER = {
         {"id": "local", "label": "Whisper on this computer",
          "note": "free · private · runs on the CPU", "local": True,
          "values": {"backend": "local", "base_url": "", "api_key": ""}},
+        {"id": "whisper_cpp", "label": "Whisper.cpp + Silero VAD (Rev30 pinned CPU)",
+         "note": "offline · zero-Python-dep · verified SHA-256 pins", "local": True,
+         "values": {"backend": "whisper_cpp", "base_url": "", "api_key": ""}},
         {"id": "groq", "label": "Groq Whisper",
          "note": "cloud · very fast · free tier", "local": False,
          "values": {"backend": "api", "model": "whisper-large-v3-turbo",
@@ -326,8 +423,8 @@ PROVIDER = {
     ),
     "needs": (
         Field("backend", "Where it runs", kind="choice",
-              choices=("local", "api"), default="local",
-              hint="local = on this machine, nothing leaves it"),
+              choices=("local", "whisper_cpp", "api"), default="local",
+              hint="local = faster-whisper, whisper_cpp = Rev30 pinned CPU binary + Silero VAD"),
         Field("model", "Model", kind="choice", choices=MODELS,
               default=DEFAULT_MODEL,
               hint="base is the fast default; small is more accurate and slower"),

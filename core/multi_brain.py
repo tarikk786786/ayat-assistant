@@ -137,6 +137,14 @@ PROVIDERS: dict[str, dict[str, Any]] = {
         "free_or_local": False,
         "caps": ("voice", "hindi_stt", "hindi_tts"),
     },
+    "omniroute": {
+        "label": "OmniRoute Local Loopback Router (Opt-In)",
+        "env_keys": ("OMNIROUTE_CLIENT_KEY",),
+        "base_url": "http://127.0.0.1:20128/v1",
+        "default_model": "",
+        "free_or_local": False,
+        "caps": ("reasoning", "coding"),
+    },
 }
 
 TASK_ROUTING: dict[str, tuple[str, ...]] = {
@@ -262,6 +270,8 @@ def discover_provider_models(provider_id: str, timeout: float = 6.0) -> dict[str
         return discover_and_upgrade_models()
     if provider_id == "sarvam":
         return {"ok": bool(_get_keys("sarvam")), "models": ["bulbul:v2", "saarika:v2"], "note": "Sarvam Speech API"}
+    if provider_id == "omniroute":
+        return omniroute_discover(timeout=timeout)
 
     key = _next_key(provider_id)
     if provider_id != "ollama" and not key:
@@ -538,3 +548,162 @@ def sarvam_stt(wav_bytes: bytes, language_code: str = "hi-IN") -> dict[str, Any]
         return {"ok": True, "latency_ms": dt, "transcript": r.json().get("transcript", "")}
     except Exception as e:
         return {"ok": False, "error": str(e)}
+
+
+# ── Opt-In Loopback OmniRoute Router (Rev30 online-router.mjs contract) ───────
+
+_ROUTABLE_MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+\-]{0,159}$")
+_OMNIROUTE_MAX_CATALOG = 512 * 1024
+_OMNIROUTE_MAX_COMPLETION = 32 * 1024
+
+
+def _omniroute_config(port: int | None = None, client_key: str | None = None) -> tuple[int, str]:
+    raw_port = port
+    if raw_port is None:
+        env_port = os.environ.get("OMNIROUTE_PORT", "").strip()
+        if not env_port:
+            try:
+                from memory.config_manager import load_api_keys
+                env_port = str(load_api_keys().get("omniroute_port") or "20128")
+            except Exception:
+                env_port = "20128"
+        raw_port = int(env_port)
+    if type(raw_port) is not int or not (1024 <= raw_port <= 65535):
+        raise ValueError("Enter a numeric loopback router port (1024-65535).")
+
+    key = (client_key if client_key is not None else (_next_key("omniroute") or "")).strip()
+    if not key or len(key) > 512 or any(ord(c) < 0x21 or ord(c) > 0x7E for c in key):
+        raise ValueError("Enter the router-issued client key, without spaces.")
+    return raw_port, key
+
+
+def omniroute_discover(*, port: int | None = None, client_key: str | None = None, timeout: float = 8.0) -> dict[str, Any]:
+    """Discover bounded model IDs from an owner-started `127.0.0.1` OmniRoute server."""
+    try:
+        p, key = _omniroute_config(port, client_key)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+
+    url = f"http://127.0.0.1:{p}/v1/models"
+    t0 = time.perf_counter()
+    try:
+        with httpx.Client(timeout=timeout, trust_env=False) as client:
+            r = client.get(url, headers={"Authorization": f"Bearer {key}", "Accept": "application/json"})
+        dt = round((time.perf_counter() - t0) * 1000, 1)
+        if r.status_code in (401, 403):
+            return {"ok": False, "status": r.status_code, "error": "Router rejected the client key or scope."}
+        if r.status_code == 429:
+            return {"ok": False, "status": 429, "error": "Router quota or rate limit reached. No retry."}
+        if r.status_code != 200:
+            return {"ok": False, "status": r.status_code, "error": "Router returned an unsuccessful response."}
+        ct = str(r.headers.get("content-type") or "").split(";")[0].strip().lower()
+        if ct != "application/json" or len(r.content) > _OMNIROUTE_MAX_CATALOG:
+            return {"ok": False, "error": "Router response is not bounded JSON."}
+        body = json.loads(r.content.decode("utf-8"))
+        data = body.get("data")
+        if not isinstance(data, list) or not (1 <= len(data) <= 3000):
+            return {"ok": False, "error": "Router returned an invalid or oversized model catalog."}
+        ids = sorted({
+            str(m.get("id"))
+            for m in data
+            if isinstance(m, dict)
+            and isinstance(m.get("id"), str)
+            and _ROUTABLE_MODEL_RE.match(m["id"])
+            and key not in m["id"]
+        })
+        if not ids or len(ids) > 1500:
+            return {"ok": False, "error": "No compatible bounded model IDs were returned."}
+        _record_stat("omniroute", True, dt, ids[0])
+        return {"ok": True, "provider": "omniroute", "latency_ms": dt, "models": ids, "model_identity_verified": False}
+    except Exception as exc:
+        return {"ok": False, "provider": "omniroute", "error": f"Router unavailable: {type(exc).__name__}"}
+
+
+def omniroute_chat(
+    prompt: str,
+    model: str,
+    *,
+    port: int | None = None,
+    client_key: str | None = None,
+    timeout: float = 20.0,
+) -> dict[str, Any]:
+    """Send a bounded text-only completion request to loopback OmniRoute (no retry, no fallback)."""
+    if not isinstance(model, str) or not _ROUTABLE_MODEL_RE.match(model):
+        return {"ok": False, "error": "Invalid OmniRoute model ID."}
+    try:
+        p, key = _omniroute_config(port, client_key)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+
+    url = f"http://127.0.0.1:{p}/v1/chat/completions"
+    payload = {
+        "model": model,
+        "stream": False,
+        "max_tokens": 256,
+        "temperature": 0.4,
+        "messages": [
+            {
+                "role": "system",
+                "content": (
+                    "You are AYAT, Tarik's warm, respectful personal assistant. "
+                    "Match the user's Hindi, Urdu, Hinglish or English. Be conversational and concise. "
+                    "Explain limitations honestly."
+                ),
+            },
+            {"role": "user", "content": str(prompt)},
+        ],
+    }
+    t0 = time.perf_counter()
+    try:
+        with httpx.Client(timeout=timeout, trust_env=False) as client:
+            r = client.post(
+                url,
+                headers={"Authorization": f"Bearer {key}", "Accept": "application/json", "Content-Type": "application/json"},
+                json=payload,
+            )
+        dt = round((time.perf_counter() - t0) * 1000, 1)
+        if r.status_code in (401, 403):
+            return {"ok": False, "status": r.status_code, "error": "Router rejected the client key or scope."}
+        if r.status_code == 429:
+            return {"ok": False, "status": 429, "error": "Router quota or rate limit reached. No retry."}
+        if r.status_code != 200:
+            return {"ok": False, "status": r.status_code, "error": "Router returned an unsuccessful response. No fallback."}
+        ct = str(r.headers.get("content-type") or "").split(";")[0].strip().lower()
+        if ct != "application/json" or len(r.content) > _OMNIROUTE_MAX_COMPLETION:
+            return {"ok": False, "error": "Router response is not bounded JSON."}
+        body = json.loads(r.content.decode("utf-8"))
+        choices = body.get("choices")
+        if not isinstance(choices, list) or len(choices) != 1:
+            return {"ok": False, "error": "Router did not return a single completion choice."}
+        choice = choices[0]
+        msg = choice.get("message") if isinstance(choice, dict) else None
+        if (
+            choice.get("finish_reason") not in ("stop", "length")
+            or not isinstance(msg, dict)
+            or msg.get("role") != "assistant"
+            or not isinstance(msg.get("content"), str)
+            or not msg["content"].strip()
+            or len(msg["content"]) > 8000
+            or msg.get("tool_calls")
+            or msg.get("function_call")
+        ):
+            return {"ok": False, "error": "Router did not return a bounded text-only completion."}
+        if key in msg["content"]:
+            return {"ok": False, "error": "Router response contained the client key; output discarded."}
+        reported = body.get("model")
+        reported_clean = reported if isinstance(reported, str) and _ROUTABLE_MODEL_RE.match(reported) and key not in reported else None
+        _record_stat("omniroute", True, dt, model)
+        return {
+            "ok": True,
+            "provider": "omniroute",
+            "model_alias": model,
+            "reported_model": reported_clean,
+            "text": msg["content"].strip(),
+            "truncated": choice.get("finish_reason") == "length",
+            "latency_ms": dt,
+            "source": "OWNER_CONFIGURED_ONLINE_ROUTER",
+            "model_identity_verified": False,
+            "production_certified": False,
+        }
+    except Exception as exc:
+        return {"ok": False, "provider": "omniroute", "error": f"Router request failed: {type(exc).__name__}"}

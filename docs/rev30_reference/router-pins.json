@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "target": "win32-x64",
+  "version": "3.8.56",
+  "license": "MIT; upstream binary includes its own component notices",
+  "files": [
+    {
+      "path": "OmniRoute.3.8.56.exe",
+      "bytes": 258661757,
+      "sha256": "003039dcc454ac0ed8c0889ff4c8c0fa590cf8356a57083147a18b1907bb336a",
+      "source": "https://github.com/cheaper-inference/OmniRoute/releases/download/v3.8.56/OmniRoute.3.8.56.exe"
+    },
+    {
+      "path": "OMNIROUTE-LICENSE.txt",
+      "bytes": 1131,
+      "sha256": "2ab9085b357418a8827735e1f2e8eab8d01f731c3ec12a9c9a14ff92b1db446b",
+      "source": "https://raw.githubusercontent.com/cheaper-inference/OmniRoute/v3.8.56/LICENSE"
+    }
+  ]
+}

@@ -167,3 +167,49 @@ def restore_backup(zip_path: str | Path, *, include_api_keys: bool = False) -> d
         except Exception as exc:
             return {"ok": False, "verified": False, "error": str(exc),
                     "note": "Restore may be partial; use the pre-restore snapshot to recover."}
+
+
+def create_encrypted_recovery(
+    records: list[dict[str, Any]],
+    passphrase: str,
+    *,
+    label: str = "recovery",
+) -> dict[str, Any]:
+    """Export up to 100 bounded workspace records using AYAT_ENCRYPTED_RECOVERY_1."""
+    from core.recovery_crypto import SNAPSHOT_SCHEMA, encrypt_recovery
+
+    snapshot = {
+        "schema": SNAPSHOT_SCHEMA,
+        "label": str(label or "recovery")[:48],
+        "records": list(records),
+    }
+    try:
+        envelope = encrypt_recovery(snapshot, passphrase)
+        BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+        ts = time.strftime("%Y%m%d-%H%M%S")
+        safe_label = "".join(c for c in label if c.isalnum() or c in "-_")[:24] or "recovery"
+        out_path = BACKUP_DIR / f"ayat-recovery-{ts}-{safe_label}-{uuid.uuid4().hex[:8]}.ayatenc.json"
+        tmp_path = out_path.with_suffix(".tmp")
+        tmp_path.write_text(json.dumps(envelope, indent=2), encoding="utf-8")
+        os.replace(tmp_path, out_path)
+        audit_event("encrypted_recovery_export", {"file": out_path.name, "records": len(snapshot["records"])})
+        return {"ok": True, "path": str(out_path), "name": out_path.name, "format": envelope["format"], "records": len(snapshot["records"])}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+def open_encrypted_recovery(path_or_envelope: str | Path | dict[str, Any], passphrase: str) -> dict[str, Any]:
+    """Authenticate and decrypt an AYAT_ENCRYPTED_RECOVERY_1 file or envelope object."""
+    from core.recovery_crypto import decrypt_recovery
+
+    try:
+        if isinstance(path_or_envelope, dict):
+            envelope = path_or_envelope
+        else:
+            p = Path(path_or_envelope)
+            envelope = json.loads(p.read_text(encoding="utf-8"))
+        snapshot = decrypt_recovery(envelope, passphrase)
+        audit_event("encrypted_recovery_open", {"records": len(snapshot.get("records", []))})
+        return {"ok": True, "snapshot": snapshot}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}

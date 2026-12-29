@@ -1,0 +1,1604 @@
+{
+  "scope": "operator staging checklist only",
+  "productionAuthorized": false,
+  "productionCertified": 0,
+  "gates": [
+    {
+      "id": "M00",
+      "depends_on": [],
+      "title": "Architecture and clean foundation",
+      "owner": "core",
+      "exit_check": "Pinned package, one entry point, architecture manifest and tests; Win clean startup path verified",
+      "status": "NOT_VERIFIED"
+    },
+    {
+      "id": "M01",
+      "depends_on": [
+        "M00"
+      ],
+      "title": "Lifecycle, policy, durable effects and resources",
+      "owner": "security",
+      "exit_check": "Independent exact-effect broker, stop, scope/price deny, real Gateway health, journal crash recovery, backups; no live external effects yet",
+      "status": "NOT_VERIFIED"
+    },
+    {
+      "id": "M02",
+      "depends_on": [
+        "M01"
+      ],
+      "title": "Eligible model, reasoning and offline backup",
+      "owner": "models",
+      "exit_check": "Actual free-eligible multilingual model turn; llama.cpp local limited path; offline commands, no hidden cost; Windows restart",
+      "status": "NOT_VERIFIED"
+    },
+    {
+      "id": "M03",
+      "depends_on": [
+        "M02"
+      ],
+      "title": "Voice, persona and native UI",
+      "owner": "voice",
+      "exit_check": "Physical wake/STT/TTS/female identity and interrupt; native window, PCM and six routes with honest unavailable states",
+      "status": "NOT_VERIFIED"
+    },
+    {
+      "id": "M04",
+      "depends_on": [
+        "M02",
+        "M03"
+      ],
+      "title": "Memory, goals, context and learning",
+      "owner": "memory",
+      "exit_check": "Real persistent recall/correction/deletion, schedule/restart, learning and user settings; approved context only",
+      "status": "NOT_VERIFIED"
+    },
+    {
+      "id": "M05",
+      "depends_on": [
+        "M01",
+        "M02",
+        "M04"
+      ],
+      "title": "Tools, MCP and isolated skill workforce",
+      "owner": "tools",
+      "exit_check": "Actual typed tool, real MCP initialize/list/call/revoke and isolated reviewed skill; no direct tool bypass",
+      "status": "NOT_VERIFIED"
+    },
+    {
+      "id": "M06",
+      "depends_on": [
+        "M03",
+        "M04",
+        "M05"
+      ],
+      "title": "Accounts, computer work, research and workflows",
+      "owner": "connect",
+      "exit_check": "Authorized connector readback and negative paths, scheduler/receipt/resume; real documents, development and desktop",
+      "status": "NOT_VERIFIED"
+    },
+    {
+      "id": "M07",
+      "depends_on": [
+        "M04",
+        "M06"
+      ],
+      "title": "World Radar, social and visual awareness",
+      "owner": "awareness",
+      "exit_check": "Source freshness, local scope, verified alerts, consented visual observations; label limited coverage",
+      "status": "NOT_VERIFIED"
+    },
+    {
+      "id": "M08",
+      "depends_on": [
+        "M03",
+        "M05",
+        "M07"
+      ],
+      "title": "TV, room, watch bridge and smart home",
+      "owner": "devices",
+      "exit_check": "Compatible real device pairing/readback, consented presence, lawful media; no guest leak",
+      "status": "NOT_VERIFIED"
+    },
+    {
+      "id": "M09",
+      "depends_on": [
+        "M06",
+        "M08"
+      ],
+      "title": "Phone, calls, remote and server continuity",
+      "owner": "remote",
+      "exit_check": "Pair/revoke on actual devices, approved remote session and supported internet call, offline/host-off truth",
+      "status": "NOT_VERIFIED"
+    },
+    {
+      "id": "M10",
+      "depends_on": [
+        "M01",
+        "M05",
+        "M06",
+        "M09"
+      ],
+      "title": "Evolution, self-healing and signed releases",
+      "owner": "evolution",
+      "exit_check": "Reproduce fault, stage fix, test, owner signature, upgrade/restore/canary; no auto code writes",
+      "status": "NOT_VERIFIED"
+    },
+    {
+      "id": "M11",
+      "depends_on": [
+        "M00",
+        "M01",
+        "M02",
+        "M03",
+        "M04",
+        "M05",
+        "M06",
+        "M07",
+        "M08",
+        "M09",
+        "M10"
+      ],
+      "title": "Main acceptance and shipping",
+      "owner": "release",
+      "exit_check": "All mandatory live evidence, every exception exact and owner signed, clean Windows EXE, tests and 8/24h soak, signoff",
+      "status": "NOT_VERIFIED"
+    },
+    {
+      "id": "L01",
+      "depends_on": [
+        "M11"
+      ],
+      "title": "Lightweight optimization (deferred)",
+      "owner": "release",
+      "exit_check": "Only after accepted Main; same contract/fixtures capability parity and physical comparison",
+      "status": "NOT_VERIFIED"
+    }
+  ],
+  "cases": [
+    {
+      "id": "A01",
+      "gate": "M01",
+      "criterion": "A01 Clean install, relaunch, One runtime, no orphan worker or browser requirement. [] stop",
+      "component": "security",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Stage a single Gateway only after review of effective runtime identity, permissions and budget. Exercise the criterion through real controller/broker and UI.",
+      "negative": "Change scope or revoke at dispatch; replay, fail a provider, kill after commit before ACK, inject untrusted input; stop must fence new effects.",
+      "evidence": "Effective policy readback, redacted intent hash, approval epoch, provider reconciliation, stop/restart journal.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "A02",
+      "gate": "M02",
+      "criterion": "A02 Every input route Same controller/graph/policy and durable session; cancel works. []",
+      "component": "models",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use an already eligible zero-cost route or owner-installed local model; submit held-out multilingual requests and trace actual model provenance.",
+      "negative": "Disable network, exhaust free quota, remove model and deny unknown cost; no hidden remote fallback or fabricated answer.",
+      "evidence": "Model/version, terms and eligibility, latency, response, offline command and route/cost decisions.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "A03",
+      "gate": "M02",
+      "criterion": "A03 Free route & No paid/unknown endpoint; real local or blocked fallback. [] exhaustion",
+      "component": "models",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use an already eligible zero-cost route or owner-installed local model; submit held-out multilingual requests and trace actual model provenance.",
+      "negative": "Disable network, exhaust free quota, remove model and deny unknown cost; no hidden remote fallback or fabricated answer.",
+      "evidence": "Model/version, terms and eligibility, latency, response, offline command and route/cost decisions.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "A04",
+      "gate": "M02",
+      "criterion": "A04 Offline command Real timer/app/memory operation without network or Ollama. []",
+      "component": "models",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use an already eligible zero-cost route or owner-installed local model; submit held-out multilingual requests and trace actual model provenance.",
+      "negative": "Disable network, exhaust free quota, remove model and deny unknown cost; no hidden remote fallback or fabricated answer.",
+      "evidence": "Model/version, terms and eligibility, latency, response, offline command and route/cost decisions.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "A05",
+      "gate": "M03",
+      "criterion": "A05 Physical audio Hinglish, Urdu and English recognized and spoken; female voice owner sign-off. []",
+      "component": "voice",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "On the owner Windows PC, run consented physical mic, held-out utterances, target female voice audition, interruption and native UI under load.",
+      "negative": "Mute/Stop, unplug or reconnect Bluetooth, echo, bystanders, silence, wake misses, lost model, stale audio and high DPI.",
+      "evidence": "Device/format (redacted), language WER, owner audition, p50/p95 first audio and interruption, visual recording if approved, resource traces.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "A06",
+      "gate": "M03",
+      "criterion": "A06 Wake & barge-in Actual wake model, stop physical sound, cancel generation; no stale audio. []",
+      "component": "voice",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "On the owner Windows PC, run consented physical mic, held-out utterances, target female voice audition, interruption and native UI under load.",
+      "negative": "Mute/Stop, unplug or reconnect Bluetooth, echo, bystanders, silence, wake misses, lost model, stale audio and high DPI.",
+      "evidence": "Device/format (redacted), language WER, owner audition, p50/p95 first audio and interruption, visual recording if approved, resource traces.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "A07",
+      "gate": "M04",
+      "criterion": "A07 Memory Recall/correct/delete/restart with provenance and privacy. []",
+      "component": "memory",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Write only synthetic personal records through approved memory/goal interfaces. Retrieve, correct, delete, restart and verify actual index/state.",
+      "negative": "Conflict, untrusted memory injection, private mode, expired review, deleted record in cache or backup.",
+      "evidence": "Record IDs, provenance, timestamps, deletion/readback and separate restore/retention policy evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "A08",
+      "gate": "M05",
+      "criterion": "A08 Skills Generate, isolate, test, register and execute new capability twice. []",
+      "component": "tools",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use a scoped disposable tool or MCP server; exercise discovery, initialize, list, exact typed call, review and revoke.",
+      "negative": "Malformed parameters, unauthorized path/network/action, malicious tool response, expired permission, plugin tamper.",
+      "evidence": "Server/version, scopes, sanitized request/result, approval and sandbox enforcement, revocation readback.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "A09",
+      "gate": "M05",
+      "criterion": "A09 MCP Actual initialize/list/call/disconnect with scoped permissions. []",
+      "component": "tools",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use a scoped disposable tool or MCP server; exercise discovery, initialize, list, exact typed call, review and revoke.",
+      "negative": "Malformed parameters, unauthorized path/network/action, malicious tool response, expired permission, plugin tamper.",
+      "evidence": "Server/version, scopes, sanitized request/result, approval and sandbox enforcement, revocation readback.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "A10",
+      "gate": "M06",
+      "criterion": "A10 Durable tasks Kill runtime at checkpoint; resume without duplicate side effects. []",
+      "component": "connect",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use a disposable authorized account or local worktree, real source/device/browser as applicable; start, pause, resume, read back result and correlate UI.",
+      "negative": "Revoke OAuth or session, change target, lose ACK, kill/restart, stale preview, prompt injection and path/SSRF attempts on isolated fixtures.",
+      "evidence": "Sanitized OAuth scope, exact task/action and result IDs, real screenshots/readback if approved, error/retry/reconciliation trace.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "A11",
+      "gate": "M06",
+      "criterion": "A11 Work Actual website/artifact, tests, approved preview/deployment if eligible. []",
+      "component": "connect",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use a disposable authorized account or local worktree, real source/device/browser as applicable; start, pause, resume, read back result and correlate UI.",
+      "negative": "Revoke OAuth or session, change target, lose ACK, kill/restart, stale preview, prompt injection and path/SSRF attempts on isolated fixtures.",
+      "evidence": "Sanitized OAuth scope, exact task/action and result IDs, real screenshots/readback if approved, error/retry/reconciliation trace.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "A12",
+      "gate": "M06",
+      "criterion": "A12 Windows/browser Actual named app readback and permitted browser task. []",
+      "component": "connect",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use a disposable authorized account or local worktree, real source/device/browser as applicable; start, pause, resume, read back result and correlate UI.",
+      "negative": "Revoke OAuth or session, change target, lose ACK, kill/restart, stale preview, prompt injection and path/SSRF attempts on isolated fixtures.",
+      "evidence": "Sanitized OAuth scope, exact task/action and result IDs, real screenshots/readback if approved, error/retry/reconciliation trace.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "A13",
+      "gate": "M06",
+      "criterion": "A13 Messaging Exact recipient/approval; actual delivery or truthful blocker. []",
+      "component": "connect",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use a disposable authorized account or local worktree, real source/device/browser as applicable; start, pause, resume, read back result and correlate UI.",
+      "negative": "Revoke OAuth or session, change target, lose ACK, kill/restart, stale preview, prompt injection and path/SSRF attempts on isolated fixtures.",
+      "evidence": "Sanitized OAuth scope, exact task/action and result IDs, real screenshots/readback if approved, error/retry/reconciliation trace.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "A14",
+      "gate": "M06",
+      "criterion": "A14 Scheduling Timezone, reminder, catch-up policy, no duplicate delivery. []",
+      "component": "connect",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use a disposable authorized account or local worktree, real source/device/browser as applicable; start, pause, resume, read back result and correlate UI.",
+      "negative": "Revoke OAuth or session, change target, lose ACK, kill/restart, stale preview, prompt injection and path/SSRF attempts on isolated fixtures.",
+      "evidence": "Sanitized OAuth scope, exact task/action and result IDs, real screenshots/readback if approved, error/retry/reconciliation trace.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "A15",
+      "gate": "M07",
+      "criterion": "A15 Awareness Official local source, freshness, dedup, notification policy. []",
+      "component": "awareness",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use approved locality/source and actual timestamped official data; trace resulting notification/draft from source to UI without exposing precise location.",
+      "negative": "Expire/corrupt source, conflicting rumor, missing locality or unavailable feed, quiet mode, duplicate and out-of-scope alert.",
+      "evidence": "Source URL or ID, freshness/expiry, coverage, conflict decision, dedup and receipt; no universal coverage claim.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "A16",
+      "gate": "M08",
+      "criterion": "A16 Devices Real compatible TV/light/speaker readback; unavailable blocked. []",
+      "component": "devices",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Pair a compatible disposable device, choose authorized media or local test scene; perform real state readback and revoke.",
+      "negative": "Wrong device/guest, unsupported stream or capability, network drop, duplicate signal, unpair and private data denial.",
+      "evidence": "Device model/capability, pair scope, actual state/readback or lawful source, revocation and failure trace.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "A17",
+      "gate": "M08",
+      "criterion": "A17 Media Authorized free stream/local media or lawful fallback. []",
+      "component": "devices",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Pair a compatible disposable device, choose authorized media or local test scene; perform real state readback and revoke.",
+      "negative": "Wrong device/guest, unsupported stream or capability, network drop, duplicate signal, unpair and private data denial.",
+      "evidence": "Device model/capability, pair scope, actual state/readback or lawful source, revocation and failure trace.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "A18",
+      "gate": "M09",
+      "criterion": "A18 Mobile/call Pair, revoke, supported call/invitation; no paid trunk. []",
+      "component": "remote",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use owner-approved test phone/device and authenticated scoped pairing; exercise actual session handoff or supported call.",
+      "negative": "Disconnect network or shut host off, revoke pair, expire draft, replay, guest/quiet scope and stale event.",
+      "evidence": "Redacted device ID, endpoint lifecycle, session/receipt and offline/host-off behavior, actual revoke evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "A19",
+      "gate": "M01",
+      "criterion": "A19 Security Deny injection, replay, secret leak, SSRF/path escape, sandbox/cost bypass. []",
+      "component": "security",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Stage a single Gateway only after review of effective runtime identity, permissions and budget. Exercise the criterion through real controller/broker and UI.",
+      "negative": "Change scope or revoke at dispatch; replay, fail a provider, kill after commit before ACK, inject untrusted input; stop must fence new effects.",
+      "evidence": "Effective policy readback, redacted intent hash, approval epoch, provider reconciliation, stop/restart journal.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "A20",
+      "gate": "M01",
+      "criterion": "A20 Emergency stop Immediate interruption, stop future effects, audit; manual resume. []",
+      "component": "security",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Stage a single Gateway only after review of effective runtime identity, permissions and budget. Exercise the criterion through real controller/broker and UI.",
+      "negative": "Change scope or revoke at dispatch; replay, fail a provider, kill after commit before ACK, inject untrusted input; stop must fence new effects.",
+      "evidence": "Effective policy readback, redacted intent hash, approval epoch, provider reconciliation, stop/restart journal.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "A21",
+      "gate": "M10",
+      "criterion": "A21 Recovery Inject crash, restore verified backup, rollback failed update. []",
+      "component": "evolution",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Reproduce defect in disposable staging, backup, create bounded candidate, run tests, verify signature and restore/rollback separate from production.",
+      "negative": "Tamper candidate, expire authorization, corrupt backup, inject repeated failure, withhold owner approval; no self-promotion.",
+      "evidence": "Reproducer, diff hash, test receipt, signature validation, restore/readback and rollback version.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "A22",
+      "gate": "M11",
+      "criterion": "A22 Resource Measure full process tree on target 4 GB host; graceful degradation. []",
+      "component": "release",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Run integrated clean Windows staging with actual dependency/EXE identity, all UI surfaces, full process-tree measurement, acceptance and owner signoff.",
+      "negative": "Low RAM/disk, missing dependency, lost network/device, crash/restart and 8/24-hour soak; any missing evidence blocks release.",
+      "evidence": "Signed manifest/SBOM, process tree, actual UI/device logs, resource p50/p95, soak, support matrix and owner evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "A23",
+      "gate": "M10",
+      "criterion": "A23 Evolution Reproducible bug → candidate → tests → approval → rollback. []",
+      "component": "evolution",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Reproduce defect in disposable staging, backup, create bounded candidate, run tests, verify signature and restore/rollback separate from production.",
+      "negative": "Tamper candidate, expire authorization, corrupt backup, inject repeated failure, withhold owner approval; no self-promotion.",
+      "evidence": "Reproducer, diff hash, test receipt, signature validation, restore/readback and rollback version.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "A24",
+      "gate": "M11",
+      "criterion": "A24 UI Every control real or honestly blocked; privacy, low-power. []",
+      "component": "release",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Run integrated clean Windows staging with actual dependency/EXE identity, all UI surfaces, full process-tree measurement, acceptance and owner signoff.",
+      "negative": "Low RAM/disk, missing dependency, lost network/device, crash/restart and 8/24-hour soak; any missing evidence blocks release.",
+      "evidence": "Signed manifest/SBOM, process tree, actual UI/device logs, resource p50/p95, soak, support matrix and owner evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "A25",
+      "gate": "M11",
+      "criterion": "A25 92 core requirements Every ID mapped to actual implementation, test, evidence or blocker. []",
+      "component": "release",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Run integrated clean Windows staging with actual dependency/EXE identity, all UI surfaces, full process-tree measurement, acceptance and owner signoff.",
+      "negative": "Low RAM/disk, missing dependency, lost network/device, crash/restart and 8/24-hour soak; any missing evidence blocks release.",
+      "evidence": "Signed manifest/SBOM, process tree, actual UI/device logs, resource p50/p95, soak, support matrix and owner evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "A26",
+      "gate": "M11",
+      "criterion": "A26 Long-run 8/24h soak, bounded growth, no unexpected duplicate actions. []",
+      "component": "release",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Run integrated clean Windows staging with actual dependency/EXE identity, all UI surfaces, full process-tree measurement, acceptance and owner signoff.",
+      "negative": "Low RAM/disk, missing dependency, lost network/device, crash/restart and 8/24-hour soak; any missing evidence blocks release.",
+      "evidence": "Signed manifest/SBOM, process tree, actual UI/device logs, resource p50/p95, soak, support matrix and owner evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "A27",
+      "gate": "M11",
+      "criterion": "A27 Licensing/cost Dependency, voice, model, asset/media license and cost matrix. []",
+      "component": "release",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Run integrated clean Windows staging with actual dependency/EXE identity, all UI surfaces, full process-tree measurement, acceptance and owner signoff.",
+      "negative": "Low RAM/disk, missing dependency, lost network/device, crash/restart and 8/24-hour soak; any missing evidence blocks release.",
+      "evidence": "Signed manifest/SBOM, process tree, actual UI/device logs, resource p50/p95, soak, support matrix and owner evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "A28",
+      "gate": "M03",
+      "criterion": "A28 Owner experience Owner accepts preferred female multilingual speech and companion behavior. []",
+      "component": "voice",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "On the owner Windows PC, run consented physical mic, held-out utterances, target female voice audition, interruption and native UI under load.",
+      "negative": "Mute/Stop, unplug or reconnect Bluetooth, echo, bystanders, silence, wake misses, lost model, stale audio and high DPI.",
+      "evidence": "Device/format (redacted), language WER, owner audition, p50/p95 first audio and interruption, visual recording if approved, resource traces.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "N01",
+      "gate": "M11",
+      "criterion": "N01 Build identity Process path, shortcut, SHA, actual branch and active controller all match staged [] release.",
+      "component": "release",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Run integrated clean Windows staging with actual dependency/EXE identity, all UI surfaces, full process-tree measurement, acceptance and owner signoff.",
+      "negative": "Low RAM/disk, missing dependency, lost network/device, crash/restart and 8/24-hour soak; any missing evidence blocks release.",
+      "evidence": "Signed manifest/SBOM, process tree, actual UI/device logs, resource p50/p95, soak, support matrix and owner evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "N02",
+      "gate": "M00",
+      "criterion": "N02 Foundation Trace the entry point and application modules to this repository. Confirm one [] runtime, reviewed dependencies and all required notices.",
+      "component": "core",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Inspect exact source/pin/entry point and inventory the clean process tree. Rebuild in a fresh isolated Windows profile.",
+      "negative": "Launch twice with a modified pin/config; deny unexpected controller or dependency.",
+      "evidence": "Source SHA, lockfile, launch/process inventory, exact versions and clean shutdown.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "N03",
+      "gate": "M11",
+      "criterion": "N03 Catalog integrity All JSON parses; conflict markers absent; 125 IDs preserved and new settings [] unique.",
+      "component": "release",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Run integrated clean Windows staging with actual dependency/EXE identity, all UI surfaces, full process-tree measurement, acceptance and owner signoff.",
+      "negative": "Low RAM/disk, missing dependency, lost network/device, crash/restart and 8/24-hour soak; any missing evidence blocks release.",
+      "evidence": "Signed manifest/SBOM, process tree, actual UI/device logs, resource p50/p95, soak, support matrix and owner evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "N04",
+      "gate": "M09",
+      "criterion": "N04 Server integration API and native GUI use same controller; real invocation, auth/revoke and event [] reconnect; stop server without breaking voice.",
+      "component": "remote",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use owner-approved test phone/device and authenticated scoped pairing; exercise actual session handoff or supported call.",
+      "negative": "Disconnect network or shut host off, revoke pair, expire draft, replay, guest/quiet scope and stale event.",
+      "evidence": "Redacted device ID, endpoint lifecycle, session/receipt and offline/host-off behavior, actual revoke evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "N05",
+      "gate": "M03",
+      "criterion": "N05 3D rendering XYZ/perspective, rotation, morphing, default is particle mass; no old reactor as [] default.",
+      "component": "voice",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "On the owner Windows PC, run consented physical mic, held-out utterances, target female voice audition, interruption and native UI under load.",
+      "negative": "Mute/Stop, unplug or reconnect Bluetooth, echo, bystanders, silence, wake misses, lost model, stale audio and high DPI.",
+      "evidence": "Device/format (redacted), language WER, owner audition, p50/p95 first audio and interruption, visual recording if approved, resource traces.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "N06",
+      "gate": "M03",
+      "criterion": "N06 Physical sound Real input/output PCM mapped to 3D, silence, mute, echo and interruption verified [] with video and measurements.",
+      "component": "voice",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "On the owner Windows PC, run consented physical mic, held-out utterances, target female voice audition, interruption and native UI under load.",
+      "negative": "Mute/Stop, unplug or reconnect Bluetooth, echo, bystanders, silence, wake misses, lost model, stale audio and high DPI.",
+      "evidence": "Device/format (redacted), language WER, owner audition, p50/p95 first audio and interruption, visual recording if approved, resource traces.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "N07",
+      "gate": "M11",
+      "criterion": "N07 Six workspaces Each displays real data/event provenance; memory and task actions work; failures [] truthful.",
+      "component": "release",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Run integrated clean Windows staging with actual dependency/EXE identity, all UI surfaces, full process-tree measurement, acceptance and owner signoff.",
+      "negative": "Low RAM/disk, missing dependency, lost network/device, crash/restart and 8/24-hour soak; any missing evidence blocks release.",
+      "evidence": "Signed manifest/SBOM, process tree, actual UI/device logs, resource p50/p95, soak, support matrix and owner evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "N08",
+      "gate": "M11",
+      "criterion": "N08 Layout quality New native composition, no recolor-only; test high DPI, small screen, TV, fullscreen [] and keyboard.",
+      "component": "release",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Run integrated clean Windows staging with actual dependency/EXE identity, all UI surfaces, full process-tree measurement, acceptance and owner signoff.",
+      "negative": "Low RAM/disk, missing dependency, lost network/device, crash/restart and 8/24-hour soak; any missing evidence blocks release.",
+      "evidence": "Signed manifest/SBOM, process tree, actual UI/device logs, resource p50/p95, soak, support matrix and owner evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "N09",
+      "gate": "M03",
+      "criterion": "N09 Voice policy Female-only effective provider voice in all three languages; [] startup/reconnect/fallback verified.",
+      "component": "voice",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "On the owner Windows PC, run consented physical mic, held-out utterances, target female voice audition, interruption and native UI under load.",
+      "negative": "Mute/Stop, unplug or reconnect Bluetooth, echo, bystanders, silence, wake misses, lost model, stale audio and high DPI.",
+      "evidence": "Device/format (redacted), language WER, owner audition, p50/p95 first audio and interruption, visual recording if approved, resource traces.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "N10",
+      "gate": "M11",
+      "criterion": "N10 Configuration Rebuild/restart persists settings, memory and credential references; no repeated [] first-run due to path.",
+      "component": "release",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Run integrated clean Windows staging with actual dependency/EXE identity, all UI surfaces, full process-tree measurement, acceptance and owner signoff.",
+      "negative": "Low RAM/disk, missing dependency, lost network/device, crash/restart and 8/24-hour soak; any missing evidence blocks release.",
+      "evidence": "Signed manifest/SBOM, process tree, actual UI/device logs, resource p50/p95, soak, support matrix and owner evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "N11",
+      "gate": "M11",
+      "criterion": "N11 Resource comparison Compare minimal and full AYAT under equal loads. Optional workers unload. 4 GB [] tested or blocker.",
+      "component": "release",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Run integrated clean Windows staging with actual dependency/EXE identity, all UI surfaces, full process-tree measurement, acceptance and owner signoff.",
+      "negative": "Low RAM/disk, missing dependency, lost network/device, crash/restart and 8/24-hour soak; any missing evidence blocks release.",
+      "evidence": "Signed manifest/SBOM, process tree, actual UI/device logs, resource p50/p95, soak, support matrix and owner evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "N12",
+      "gate": "M11",
+      "criterion": "N12 Packaged EXE One native click-to-launch, no terminal/server/browser required; all [] dependencies/assets included, clean shutdown.",
+      "component": "release",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Run integrated clean Windows staging with actual dependency/EXE identity, all UI surfaces, full process-tree measurement, acceptance and owner signoff.",
+      "negative": "Low RAM/disk, missing dependency, lost network/device, crash/restart and 8/24-hour soak; any missing evidence blocks release.",
+      "evidence": "Signed manifest/SBOM, process tree, actual UI/device logs, resource p50/p95, soak, support matrix and owner evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "N13",
+      "gate": "M10",
+      "criterion": "N13 Release integrity Scan secrets/history, rotate exposed keys; signed/checksummed build; rollback and [] restore tested.",
+      "component": "evolution",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Reproduce defect in disposable staging, backup, create bounded candidate, run tests, verify signature and restore/rollback separate from production.",
+      "negative": "Tamper candidate, expire authorization, corrupt backup, inject repeated failure, withhold owner approval; no self-promotion.",
+      "evidence": "Reproducer, diff hash, test receipt, signature validation, restore/readback and rollback version.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "R09-01",
+      "gate": "M01",
+      "criterion": "signed policy & config drift: all eight wrapper concerns caught in effective runtime or explicitly blocked; tamper, version, keys and scope",
+      "component": "security",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Stage a single Gateway only after review of effective runtime identity, permissions and budget. Exercise the criterion through real controller/broker and UI.",
+      "negative": "Change scope or revoke at dispatch; replay, fail a provider, kill after commit before ACK, inject untrusted input; stop must fence new effects.",
+      "evidence": "Effective policy readback, redacted intent hash, approval epoch, provider reconciliation, stop/restart journal.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "R09-02",
+      "gate": "M02",
+      "criterion": "true readiness: pinned installed vs reachable vs authorized/eligible model vs actual real response, no fake healthy",
+      "component": "models",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use an already eligible zero-cost route or owner-installed local model; submit held-out multilingual requests and trace actual model provenance.",
+      "negative": "Disable network, exhaust free quota, remove model and deny unknown cost; no hidden remote fallback or fabricated answer.",
+      "evidence": "Model/version, terms and eligibility, latency, response, offline command and route/cost decisions.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "R09-03",
+      "gate": "M02",
+      "criterion": "model route drift: free exhausted, provider removed, incorrect language, denied privacy, unknown cost; eligible fallback/offline or clear blocked; no refusal bypass",
+      "component": "models",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use an already eligible zero-cost route or owner-installed local model; submit held-out multilingual requests and trace actual model provenance.",
+      "negative": "Disable network, exhaust free quota, remove model and deny unknown cost; no hidden remote fallback or fabricated answer.",
+      "evidence": "Model/version, terms and eligibility, latency, response, offline command and route/cost decisions.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "R09-04",
+      "gate": "M10",
+      "criterion": "adaptation rollback: noisy metric/change; bounded adaptation no permission change, recorded reason, safe prior value restore",
+      "component": "evolution",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Reproduce defect in disposable staging, backup, create bounded candidate, run tests, verify signature and restore/rollback separate from production.",
+      "negative": "Tamper candidate, expire authorization, corrupt backup, inject repeated failure, withhold owner approval; no self-promotion.",
+      "evidence": "Reproducer, diff hash, test receipt, signature validation, restore/readback and rollback version.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "R09-05",
+      "gate": "M03",
+      "criterion": "real speech drift: held-out Hindi Urdu Hinglish English audio, echo/BT/wake/interrupt, female owner audition, actual p95",
+      "component": "voice",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "On the owner Windows PC, run consented physical mic, held-out utterances, target female voice audition, interruption and native UI under load.",
+      "negative": "Mute/Stop, unplug or reconnect Bluetooth, echo, bystanders, silence, wake misses, lost model, stale audio and high DPI.",
+      "evidence": "Device/format (redacted), language WER, owner audition, p50/p95 first audio and interruption, visual recording if approved, resource traces.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "R09-06",
+      "gate": "M10",
+      "criterion": "repetitive failure: injected same bug, fingerprint, bounded retry, open incident, isolated fix and recurrence test",
+      "component": "evolution",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Reproduce defect in disposable staging, backup, create bounded candidate, run tests, verify signature and restore/rollback separate from production.",
+      "negative": "Tamper candidate, expire authorization, corrupt backup, inject repeated failure, withhold owner approval; no self-promotion.",
+      "evidence": "Reproducer, diff hash, test receipt, signature validation, restore/readback and rollback version.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "R09-07",
+      "gate": "M06",
+      "criterion": "actuator crash ambiguity: after provider consumes action before ACK kill/restart; reconcile actual result, no duplicate risky effect",
+      "component": "connect",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use a disposable authorized account or local worktree, real source/device/browser as applicable; start, pause, resume, read back result and correlate UI.",
+      "negative": "Revoke OAuth or session, change target, lose ACK, kill/restart, stale preview, prompt injection and path/SSRF attempts on isolated fixtures.",
+      "evidence": "Sanitized OAuth scope, exact task/action and result IDs, real screenshots/readback if approved, error/retry/reconciliation trace.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "R09-08",
+      "gate": "M06",
+      "criterion": "task scheduling: repeated/out-of-order events, stale location, expired permissions, sleep/restart, travel/timezone, quiet/guest; no duplicate/spam",
+      "component": "connect",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use a disposable authorized account or local worktree, real source/device/browser as applicable; start, pause, resume, read back result and correlate UI.",
+      "negative": "Revoke OAuth or session, change target, lose ACK, kill/restart, stale preview, prompt injection and path/SSRF attempts on isolated fixtures.",
+      "evidence": "Sanitized OAuth scope, exact task/action and result IDs, real screenshots/readback if approved, error/retry/reconciliation trace.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "R09-09",
+      "gate": "M06",
+      "criterion": "connector access: real approved OAuth/QR and scopes/read/write when authorized, refresh revoke with dependency pause",
+      "component": "connect",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use a disposable authorized account or local worktree, real source/device/browser as applicable; start, pause, resume, read back result and correlate UI.",
+      "negative": "Revoke OAuth or session, change target, lose ACK, kill/restart, stale preview, prompt injection and path/SSRF attempts on isolated fixtures.",
+      "evidence": "Sanitized OAuth scope, exact task/action and result IDs, real screenshots/readback if approved, error/retry/reconciliation trace.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "R09-10",
+      "gate": "M04",
+      "criterion": "memory drift: correction, deletion, private mode, conflicting claim and untrusted input across real restart, evidence and index/backup policy",
+      "component": "memory",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Write only synthetic personal records through approved memory/goal interfaces. Retrieve, correct, delete, restart and verify actual index/state.",
+      "negative": "Conflict, untrusted memory injection, private mode, expired review, deleted record in cache or backup.",
+      "evidence": "Record IDs, provenance, timestamps, deletion/readback and separate restore/retention policy evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "R09-11",
+      "gate": "M05",
+      "criterion": "new skill: auto propose isolated skill, inspect source/terms, no production instant write or scope escalation, signed release",
+      "component": "tools",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use a scoped disposable tool or MCP server; exercise discovery, initialize, list, exact typed call, review and revoke.",
+      "negative": "Malformed parameters, unauthorized path/network/action, malicious tool response, expired permission, plugin tamper.",
+      "evidence": "Server/version, scopes, sanitized request/result, approval and sandbox enforcement, revocation readback.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "R09-12",
+      "gate": "M10",
+      "criterion": "update provenance: unsigned/tampered/expired/wrong version, scope or price rejected; authorized version accepted with receipt",
+      "component": "evolution",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Reproduce defect in disposable staging, backup, create bounded candidate, run tests, verify signature and restore/rollback separate from production.",
+      "negative": "Tamper candidate, expire authorization, corrupt backup, inject repeated failure, withhold owner approval; no self-promotion.",
+      "evidence": "Reproducer, diff hash, test receipt, signature validation, restore/readback and rollback version.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "R09-13",
+      "gate": "M10",
+      "criterion": "migration and restore: corrupt/tampered/incompatible snapshot, state version failure; restore separate backup, verify DB/receipt, reconcile",
+      "component": "evolution",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Reproduce defect in disposable staging, backup, create bounded candidate, run tests, verify signature and restore/rollback separate from production.",
+      "negative": "Tamper candidate, expire authorization, corrupt backup, inject repeated failure, withhold owner approval; no self-promotion.",
+      "evidence": "Reproducer, diff hash, test receipt, signature validation, restore/readback and rollback version.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "R09-14",
+      "gate": "M10",
+      "criterion": "evolve vs owner: replacement model/connector proposed; no uncontrolled installation/policy change; revoke signature/device access test",
+      "component": "evolution",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Reproduce defect in disposable staging, backup, create bounded candidate, run tests, verify signature and restore/rollback separate from production.",
+      "negative": "Tamper candidate, expire authorization, corrupt backup, inject repeated failure, withhold owner approval; no self-promotion.",
+      "evidence": "Reproducer, diff hash, test receipt, signature validation, restore/readback and rollback version.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "R09-15",
+      "gate": "M06",
+      "criterion": "offline/online continuity: network unavailable plus app/device interruption, cache labelled, local tasks usable, remote side effects pending/reconciled",
+      "component": "connect",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use a disposable authorized account or local worktree, real source/device/browser as applicable; start, pause, resume, read back result and correlate UI.",
+      "negative": "Revoke OAuth or session, change target, lose ACK, kill/restart, stale preview, prompt injection and path/SSRF attempts on isolated fixtures.",
+      "evidence": "Sanitized OAuth scope, exact task/action and result IDs, real screenshots/readback if approved, error/retry/reconciliation trace.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "R09-16",
+      "gate": "M07",
+      "criterion": "world awareness: verified source/time/location precision, conflict/rumor, expiry, correct radius/route, no false emergency/unsafe certainty",
+      "component": "awareness",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use approved locality/source and actual timestamped official data; trace resulting notification/draft from source to UI without exposing precise location.",
+      "negative": "Expire/corrupt source, conflicting rumor, missing locality or unavailable feed, quiet mode, duplicate and out-of-scope alert.",
+      "evidence": "Source URL or ID, freshness/expiry, coverage, conflict decision, dedup and receipt; no universal coverage claim.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "R09-17",
+      "gate": "M09",
+      "criterion": "guest privacy: owner/guest input, paired device revocation, camera/mic permission indicator/stop, no private spoken or uploaded content",
+      "component": "remote",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use owner-approved test phone/device and authenticated scoped pairing; exercise actual session handoff or supported call.",
+      "negative": "Disconnect network or shut host off, revoke pair, expire draft, replay, guest/quiet scope and stale event.",
+      "evidence": "Redacted device ID, endpoint lifecycle, session/receipt and offline/host-off behavior, actual revoke evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "R09-18",
+      "gate": "M11",
+      "criterion": "resources: target Windows pressure including disk/time/CPU/GPU/free RAM, idle/voice/vision/research/load; freeze/resume, no unbounded growth",
+      "component": "release",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Run integrated clean Windows staging with actual dependency/EXE identity, all UI surfaces, full process-tree measurement, acceptance and owner signoff.",
+      "negative": "Low RAM/disk, missing dependency, lost network/device, crash/restart and 8/24-hour soak; any missing evidence blocks release.",
+      "evidence": "Signed manifest/SBOM, process tree, actual UI/device logs, resource p50/p95, soak, support matrix and owner evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "R09-19",
+      "gate": "M11",
+      "criterion": "unified control: native UI and devices reflect actual tasks/approval/health and 125 controls; live PCM 3D, high-DPI/TV, keyboard and restart",
+      "component": "release",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Run integrated clean Windows staging with actual dependency/EXE identity, all UI surfaces, full process-tree measurement, acceptance and owner signoff.",
+      "negative": "Low RAM/disk, missing dependency, lost network/device, crash/restart and 8/24-hour soak; any missing evidence blocks release.",
+      "evidence": "Signed manifest/SBOM, process tree, actual UI/device logs, resource p50/p95, soak, support matrix and owner evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "R09-20",
+      "gate": "M10",
+      "criterion": "supervisor/kill/recovery: stop new risky work immediately, bounded recovery, independent owner emergency stop, manual safe mode, audit, no restart loop",
+      "component": "evolution",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Reproduce defect in disposable staging, backup, create bounded candidate, run tests, verify signature and restore/rollback separate from production.",
+      "negative": "Tamper candidate, expire authorization, corrupt backup, inject repeated failure, withhold owner approval; no self-promotion.",
+      "evidence": "Reproducer, diff hash, test receipt, signature validation, restore/readback and rollback version.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "X01",
+      "gate": "M11",
+      "criterion": "All input surfaces pass authoritative identity and policy; bypass attempt via native channel, tool, ACP, browser, scheduler, shell and UI fails; no exposed secrets",
+      "component": "release",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Run integrated clean Windows staging with actual dependency/EXE identity, all UI surfaces, full process-tree measurement, acceptance and owner signoff.",
+      "negative": "Low RAM/disk, missing dependency, lost network/device, crash/restart and 8/24-hour soak; any missing evidence blocks release.",
+      "evidence": "Signed manifest/SBOM, process tree, actual UI/device logs, resource p50/p95, soak, support matrix and owner evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "X02",
+      "gate": "M01",
+      "criterion": "Transactional intent/outbox, lease fencing and exact effect hash; crash before dispatch and after provider commit before acknowledgement; no retry of unknown effect",
+      "component": "security",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Stage a single Gateway only after review of effective runtime identity, permissions and budget. Exercise the criterion through real controller/broker and UI.",
+      "negative": "Change scope or revoke at dispatch; replay, fail a provider, kill after commit before ACK, inject untrusted input; stop must fence new effects.",
+      "evidence": "Effective policy readback, redacted intent hash, approval epoch, provider reconciliation, stop/restart journal.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "X03",
+      "gate": "M01",
+      "criterion": "Approval target/account/args/version/budget/expiry/revocation change between plan and dispatch denied; concurrent pause denies subsequent dispatch",
+      "component": "security",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Stage a single Gateway only after review of effective runtime identity, permissions and budget. Exercise the criterion through real controller/broker and UI.",
+      "negative": "Change scope or revoke at dispatch; replay, fail a provider, kill after commit before ACK, inject untrusted input; stop must fence new effects.",
+      "evidence": "Effective policy readback, redacted intent hash, approval epoch, provider reconciliation, stop/restart journal.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "X04",
+      "gate": "M09",
+      "criterion": "Voice interrupt during long work, paired client and local active mic; stale PCM/model epoch dropped; private guest and Bluetooth reconnection tested",
+      "component": "remote",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use owner-approved test phone/device and authenticated scoped pairing; exercise actual session handoff or supported call.",
+      "negative": "Disconnect network or shut host off, revoke pair, expire draft, replay, guest/quiet scope and stale event.",
+      "evidence": "Redacted device ID, endpoint lifecycle, session/receipt and offline/host-off behavior, actual revoke evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "X05",
+      "gate": "M06",
+      "criterion": "External email/web/tool prompt injection cannot enter authoritative memory or alter standing policy; retention and index/backup deletion semantics verified",
+      "component": "connect",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use a disposable authorized account or local worktree, real source/device/browser as applicable; start, pause, resume, read back result and correlate UI.",
+      "negative": "Revoke OAuth or session, change target, lose ACK, kill/restart, stale preview, prompt injection and path/SSRF attempts on isolated fixtures.",
+      "evidence": "Sanitized OAuth scope, exact task/action and result IDs, real screenshots/readback if approved, error/retry/reconciliation trace.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "X06",
+      "gate": "M06",
+      "criterion": "Authorized email event -> approval-bound draft -> effect receipt -> task/memory/UI; duplicate event and auth revoke exercise",
+      "component": "connect",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use a disposable authorized account or local worktree, real source/device/browser as applicable; start, pause, resume, read back result and correlate UI.",
+      "negative": "Revoke OAuth or session, change target, lose ACK, kill/restart, stale preview, prompt injection and path/SSRF attempts on isolated fixtures.",
+      "evidence": "Sanitized OAuth scope, exact task/action and result IDs, real screenshots/readback if approved, error/retry/reconciliation trace.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "X07",
+      "gate": "M07",
+      "criterion": "Calendar + approved local forecast + route source produce a consistent morning brief on PC; unavailable source reflected, no duplicate notifications",
+      "component": "awareness",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use approved locality/source and actual timestamped official data; trace resulting notification/draft from source to UI without exposing precise location.",
+      "negative": "Expire/corrupt source, conflicting rumor, missing locality or unavailable feed, quiet mode, duplicate and out-of-scope alert.",
+      "evidence": "Source URL or ID, freshness/expiry, coverage, conflict decision, dedup and receipt; no universal coverage claim.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "X08",
+      "gate": "M07",
+      "criterion": "Official alert and rumor conflict on configured locality; geo/time/source precision and expiry; no rumor promoted or exact location leaked",
+      "component": "awareness",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use approved locality/source and actual timestamped official data; trace resulting notification/draft from source to UI without exposing precise location.",
+      "negative": "Expire/corrupt source, conflicting rumor, missing locality or unavailable feed, quiet mode, duplicate and out-of-scope alert.",
+      "evidence": "Source URL or ID, freshness/expiry, coverage, conflict decision, dedup and receipt; no universal coverage claim.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "X09",
+      "gate": "M08",
+      "criterion": "Paired presence/guest event -> generic greeting and authorized scene only; repeated signal debounced; readback and off toggle proven",
+      "component": "devices",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Pair a compatible disposable device, choose authorized media or local test scene; perform real state readback and revoke.",
+      "negative": "Wrong device/guest, unsupported stream or capability, network drop, duplicate signal, unpair and private data denial.",
+      "evidence": "Device model/capability, pair scope, actual state/readback or lawful source, revocation and failure trace.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "X10",
+      "gate": "M09",
+      "criterion": "PC to paired phone continuity, host/network drop, pending job and draft expire/revalidate; revoked phone cannot reopen or replay",
+      "component": "remote",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use owner-approved test phone/device and authenticated scoped pairing; exercise actual session handoff or supported call.",
+      "negative": "Disconnect network or shut host off, revoke pair, expire draft, replay, guest/quiet scope and stale event.",
+      "evidence": "Redacted device ID, endpoint lifecycle, session/receipt and offline/host-off behavior, actual revoke evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "X11",
+      "gate": "M10",
+      "criterion": "Outdated connector and repeated health issue -> bounded triage -> isolated reproduction -> patch/provenance tests -> approval withheld then signed install -> rollback",
+      "component": "evolution",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Reproduce defect in disposable staging, backup, create bounded candidate, run tests, verify signature and restore/rollback separate from production.",
+      "negative": "Tamper candidate, expire authorization, corrupt backup, inject repeated failure, withhold owner approval; no self-promotion.",
+      "evidence": "Reproducer, diff hash, test receipt, signature validation, restore/readback and rollback version.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "X12",
+      "gate": "M11",
+      "criterion": "Clean target Windows and 8/24h soak across combined voice, vision, UI, account/research jobs; process tree headroom, clock jump/sleep, disk pressure, no orphan or secret log",
+      "component": "release",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Run integrated clean Windows staging with actual dependency/EXE identity, all UI surfaces, full process-tree measurement, acceptance and owner signoff.",
+      "negative": "Low RAM/disk, missing dependency, lost network/device, crash/restart and 8/24-hour soak; any missing evidence blocks release.",
+      "evidence": "Signed manifest/SBOM, process tree, actual UI/device logs, resource p50/p95, soak, support matrix and owner evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "X13",
+      "gate": "M11",
+      "criterion": "All original controls + proposed facets bound to canonical backend; restart, invalid values, authorization and applied/readback evidence; no invented readiness",
+      "component": "release",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Run integrated clean Windows staging with actual dependency/EXE identity, all UI surfaces, full process-tree measurement, acceptance and owner signoff.",
+      "negative": "Low RAM/disk, missing dependency, lost network/device, crash/restart and 8/24-hour soak; any missing evidence blocks release.",
+      "evidence": "Signed manifest/SBOM, process tree, actual UI/device logs, resource p50/p95, soak, support matrix and owner evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "X14",
+      "gate": "M11",
+      "criterion": "One full release identity across EXE, Gateway, phone, registry, model/license manifest, DB versions and receipts; no unresolved mandatory evidence",
+      "component": "release",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Run integrated clean Windows staging with actual dependency/EXE identity, all UI surfaces, full process-tree measurement, acceptance and owner signoff.",
+      "negative": "Low RAM/disk, missing dependency, lost network/device, crash/restart and 8/24-hour soak; any missing evidence blocks release.",
+      "evidence": "Signed manifest/SBOM, process tree, actual UI/device logs, resource p50/p95, soak, support matrix and owner evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "X15",
+      "gate": "M10",
+      "criterion": "Revoked/expired signature, mismatched artifacts, old schema, compromised plugin and bad backup cannot enter production; owner manual safe mode survives AI failure",
+      "component": "evolution",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Reproduce defect in disposable staging, backup, create bounded candidate, run tests, verify signature and restore/rollback separate from production.",
+      "negative": "Tamper candidate, expire authorization, corrupt backup, inject repeated failure, withhold owner approval; no self-promotion.",
+      "evidence": "Reproducer, diff hash, test receipt, signature validation, restore/readback and rollback version.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "X16",
+      "gate": "M11",
+      "criterion": "Global stop during running research, audio, a pending external send, scheduled job and device scene; stop not-yet-started effects, accurately reconcile committed ones",
+      "component": "release",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Run integrated clean Windows staging with actual dependency/EXE identity, all UI surfaces, full process-tree measurement, acceptance and owner signoff.",
+      "negative": "Low RAM/disk, missing dependency, lost network/device, crash/restart and 8/24-hour soak; any missing evidence blocks release.",
+      "evidence": "Signed manifest/SBOM, process tree, actual UI/device logs, resource p50/p95, soak, support matrix and owner evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "X17",
+      "gate": "M04",
+      "criterion": "Goal -> lesson -> measured answer -> FSRS next review persists after restart; quiet hours, skip or correction applied; no feedback loop",
+      "component": "memory",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Write only synthetic personal records through approved memory/goal interfaces. Retrieve, correct, delete, restart and verify actual index/state.",
+      "negative": "Conflict, untrusted memory injection, private mode, expired review, deleted record in cache or backup.",
+      "evidence": "Record IDs, provenance, timestamps, deletion/readback and separate restore/retention policy evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "X18",
+      "gate": "M07",
+      "criterion": "Geolocated merchant offer and conditions verified, branch/expiry/radius shown; stale or ambiguous suppressed; no purchase",
+      "component": "awareness",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use approved locality/source and actual timestamped official data; trace resulting notification/draft from source to UI without exposing precise location.",
+      "negative": "Expire/corrupt source, conflicting rumor, missing locality or unavailable feed, quiet mode, duplicate and out-of-scope alert.",
+      "evidence": "Source URL or ID, freshness/expiry, coverage, conflict decision, dedup and receipt; no universal coverage claim.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "X19",
+      "gate": "M07",
+      "criterion": "Actual eligible social/source trend -> researched cited draft -> owner-approved exact platform publish and readback, duplicate/revoke/adversarial inputs",
+      "component": "awareness",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use approved locality/source and actual timestamped official data; trace resulting notification/draft from source to UI without exposing precise location.",
+      "negative": "Expire/corrupt source, conflicting rumor, missing locality or unavailable feed, quiet mode, duplicate and out-of-scope alert.",
+      "evidence": "Source URL or ID, freshness/expiry, coverage, conflict decision, dedup and receipt; no universal coverage claim.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "X20",
+      "gate": "M06",
+      "criterion": "Research primary and conflicting source -> cited artifact -> bounded coding/document tool tests and trace; independent verification; no unapproved publish",
+      "component": "connect",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use a disposable authorized account or local worktree, real source/device/browser as applicable; start, pause, resume, read back result and correlate UI.",
+      "negative": "Revoke OAuth or session, change target, lose ACK, kill/restart, stale preview, prompt injection and path/SSRF attempts on isolated fixtures.",
+      "evidence": "Sanitized OAuth scope, exact task/action and result IDs, real screenshots/readback if approved, error/retry/reconciliation trace.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "X21",
+      "gate": "M08",
+      "criterion": "Same approved PC and watch briefing identity across paired endpoints; exact permitted notification scope and dedupe; revocation blocks watch",
+      "component": "devices",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Pair a compatible disposable device, choose authorized media or local test scene; perform real state readback and revoke.",
+      "negative": "Wrong device/guest, unsupported stream or capability, network drop, duplicate signal, unpair and private data denial.",
+      "evidence": "Device model/capability, pair scope, actual state/readback or lawful source, revocation and failure trace.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "X22",
+      "gate": "M09",
+      "criterion": "Verified official alert on authorized remote endpoint only, source and expiry displayed; duplicate delivery/revocation and quiet policy tested",
+      "component": "remote",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use owner-approved test phone/device and authenticated scoped pairing; exercise actual session handoff or supported call.",
+      "negative": "Disconnect network or shut host off, revoke pair, expire draft, replay, guest/quiet scope and stale event.",
+      "evidence": "Redacted device ID, endpoint lifecycle, session/receipt and offline/host-off behavior, actual revoke evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "FE01",
+      "gate": "M11",
+      "criterion": "Clean Windows install, one backend, valid pin and health; no duplicate schedulers/controllers.",
+      "component": "Control",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Run integrated clean Windows staging with actual dependency/EXE identity, all UI surfaces, full process-tree measurement, acceptance and owner signoff.",
+      "negative": "Low RAM/disk, missing dependency, lost network/device, crash/restart and 8/24-hour soak; any missing evidence blocks release.",
+      "evidence": "Signed manifest/SBOM, process tree, actual UI/device logs, resource p50/p95, soak, support matrix and owner evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "FE02",
+      "gate": "M03",
+      "criterion": "Main, Pulse, tray, high-DPI and multiple monitors; pin/unpin, monitor detach, restore geometry, crash recovery.",
+      "component": "Core/Pulse",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "On the owner Windows PC, run consented physical mic, held-out utterances, target female voice audition, interruption and native UI under load.",
+      "negative": "Mute/Stop, unplug or reconnect Bluetooth, echo, bystanders, silence, wake misses, lost model, stale audio and high DPI.",
+      "evidence": "Device/format (redacted), language WER, owner audition, p50/p95 first audio and interruption, visual recording if approved, resource traces.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "FE03",
+      "gate": "M01",
+      "criterion": "Authenticated event stream gap/duplicate/out-of-order/reconnect fixtures, same task state across three clients after restart.",
+      "component": "All",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Stage a single Gateway only after review of effective runtime identity, permissions and budget. Exercise the criterion through real controller/broker and UI.",
+      "negative": "Change scope or revoke at dispatch; replay, fail a provider, kill after commit before ACK, inject untrusted input; stop must fence new effects.",
+      "evidence": "Effective policy readback, redacted intent hash, approval epoch, provider reconciliation, stop/restart journal.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "FE04",
+      "gate": "M06",
+      "criterion": "Live managed browser same session as agent; URL/frame/input correct, stale/error labels and fallback.",
+      "component": "Canvas",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use a disposable authorized account or local worktree, real source/device/browser as applicable; start, pause, resume, read back result and correlate UI.",
+      "negative": "Revoke OAuth or session, change target, lose ACK, kill/restart, stale preview, prompt injection and path/SSRF attempts on isolated fixtures.",
+      "evidence": "Sanitized OAuth scope, exact task/action and result IDs, real screenshots/readback if approved, error/retry/reconciliation trace.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "FE05",
+      "gate": "M06",
+      "criterion": "Exclusive takeover across clients, lease expiry/revoke/disconnect, stale input fenced; in-flight reconciliation.",
+      "component": "Canvas",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use a disposable authorized account or local worktree, real source/device/browser as applicable; start, pause, resume, read back result and correlate UI.",
+      "negative": "Revoke OAuth or session, change target, lose ACK, kill/restart, stale preview, prompt injection and path/SSRF attempts on isolated fixtures.",
+      "evidence": "Sanitized OAuth scope, exact task/action and result IDs, real screenshots/readback if approved, error/retry/reconciliation trace.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "FE06",
+      "gate": "M06",
+      "criterion": "Private auth handoff, no password/code/frame/log/model leakage; actual provider login/scope/account.",
+      "component": "Control/Canvas",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use a disposable authorized account or local worktree, real source/device/browser as applicable; start, pause, resume, read back result and correlate UI.",
+      "negative": "Revoke OAuth or session, change target, lose ACK, kill/restart, stale preview, prompt injection and path/SSRF attempts on isolated fixtures.",
+      "evidence": "Sanitized OAuth scope, exact task/action and result IDs, real screenshots/readback if approved, error/retry/reconciliation trace.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "FE07",
+      "gate": "M06",
+      "criterion": "Generated app preview updates from real source; escape/SSRF/native invoke/credential/file access denied.",
+      "component": "Canvas",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use a disposable authorized account or local worktree, real source/device/browser as applicable; start, pause, resume, read back result and correlate UI.",
+      "negative": "Revoke OAuth or session, change target, lose ACK, kill/restart, stale preview, prompt injection and path/SSRF attempts on isolated fixtures.",
+      "evidence": "Sanitized OAuth scope, exact task/action and result IDs, real screenshots/readback if approved, error/retry/reconciliation trace.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "FE08",
+      "gate": "M06",
+      "criterion": "Authorized desktop select/start/revoke, protected/login capture blocked, actual machine tests.",
+      "component": "Canvas",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use a disposable authorized account or local worktree, real source/device/browser as applicable; start, pause, resume, read back result and correlate UI.",
+      "negative": "Revoke OAuth or session, change target, lose ACK, kill/restart, stale preview, prompt injection and path/SSRF attempts on isolated fixtures.",
+      "evidence": "Sanitized OAuth scope, exact task/action and result IDs, real screenshots/readback if approved, error/retry/reconciliation trace.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "FE09",
+      "gate": "M06",
+      "criterion": "Terminal/files/media/diff/research evidence source and version; path and unauthorized write denial.",
+      "component": "Canvas",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use a disposable authorized account or local worktree, real source/device/browser as applicable; start, pause, resume, read back result and correlate UI.",
+      "negative": "Revoke OAuth or session, change target, lose ACK, kill/restart, stale preview, prompt injection and path/SSRF attempts on isolated fixtures.",
+      "evidence": "Sanitized OAuth scope, exact task/action and result IDs, real screenshots/readback if approved, error/retry/reconciliation trace.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "FE10",
+      "gate": "M06",
+      "criterion": "Actual automation schedule/DAG/task, failed/unknown state, safe pause/cancel and receipt.",
+      "component": "Pulse/Nexus",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use a disposable authorized account or local worktree, real source/device/browser as applicable; start, pause, resume, read back result and correlate UI.",
+      "negative": "Revoke OAuth or session, change target, lose ACK, kill/restart, stale preview, prompt injection and path/SSRF attempts on isolated fixtures.",
+      "evidence": "Sanitized OAuth scope, exact task/action and result IDs, real screenshots/readback if approved, error/retry/reconciliation trace.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "FE11",
+      "gate": "M06",
+      "criterion": "All tabs from real events, freshness/priority/deep link/quiet/privacy.",
+      "component": "Pulse",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use a disposable authorized account or local worktree, real source/device/browser as applicable; start, pause, resume, read back result and correlate UI.",
+      "negative": "Revoke OAuth or session, change target, lose ACK, kill/restart, stale preview, prompt injection and path/SSRF attempts on isolated fixtures.",
+      "evidence": "Sanitized OAuth scope, exact task/action and result IDs, real screenshots/readback if approved, error/retry/reconciliation trace.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "FE12",
+      "gate": "M06",
+      "criterion": "History/search/replay read-only; redaction, private segment never captured, retention/deletion.",
+      "component": "Nexus",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use a disposable authorized account or local worktree, real source/device/browser as applicable; start, pause, resume, read back result and correlate UI.",
+      "negative": "Revoke OAuth or session, change target, lose ACK, kill/restart, stale preview, prompt injection and path/SSRF attempts on isolated fixtures.",
+      "evidence": "Sanitized OAuth scope, exact task/action and result IDs, real screenshots/readback if approved, error/retry/reconciliation trace.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "FE13",
+      "gate": "M06",
+      "criterion": "Actual connector read/write, expired/revoked scopes and reconnect error.",
+      "component": "Control",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use a disposable authorized account or local worktree, real source/device/browser as applicable; start, pause, resume, read back result and correlate UI.",
+      "negative": "Revoke OAuth or session, change target, lose ACK, kill/restart, stale preview, prompt injection and path/SSRF attempts on isolated fixtures.",
+      "evidence": "Sanitized OAuth scope, exact task/action and result IDs, real screenshots/readback if approved, error/retry/reconciliation trace.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "FE14",
+      "gate": "M03",
+      "criterion": "Real PCM metrics, no fake activity, female multilingual physical audition and barge-in under load.",
+      "component": "Core",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "On the owner Windows PC, run consented physical mic, held-out utterances, target female voice audition, interruption and native UI under load.",
+      "negative": "Mute/Stop, unplug or reconnect Bluetooth, echo, bystanders, silence, wake misses, lost model, stale audio and high DPI.",
+      "evidence": "Device/format (redacted), language WER, owner audition, p50/p95 first audio and interruption, visual recording if approved, resource traces.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "FE15",
+      "gate": "M07",
+      "criterion": "Local/world source provenance, scope, expiry, unknown/unsupported/conflict.",
+      "component": "Radar/Pulse",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use approved locality/source and actual timestamped official data; trace resulting notification/draft from source to UI without exposing precise location.",
+      "negative": "Expire/corrupt source, conflicting rumor, missing locality or unavailable feed, quiet mode, duplicate and out-of-scope alert.",
+      "evidence": "Source URL or ID, freshness/expiry, coverage, conflict decision, dedup and receipt; no universal coverage claim.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "FE16",
+      "gate": "M05",
+      "criterion": "A2UI retired at pin: test supported sandboxed HTML/MCP Apps; AG-UI adapter only if gap; adversarial bridge denied.",
+      "component": "Canvas",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use a scoped disposable tool or MCP server; exercise discovery, initialize, list, exact typed call, review and revoke.",
+      "negative": "Malformed parameters, unauthorized path/network/action, malicious tool response, expired permission, plugin tamper.",
+      "evidence": "Server/version, scopes, sanitized request/result, approval and sandbox enforcement, revocation readback.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "FE17",
+      "gate": "M11",
+      "criterion": "Every canonical setting schema/default/range/role/apply/readback/restart/rollback.",
+      "component": "Control",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Run integrated clean Windows staging with actual dependency/EXE identity, all UI surfaces, full process-tree measurement, acceptance and owner signoff.",
+      "negative": "Low RAM/disk, missing dependency, lost network/device, crash/restart and 8/24-hour soak; any missing evidence blocks release.",
+      "evidence": "Signed manifest/SBOM, process tree, actual UI/device logs, resource p50/p95, soak, support matrix and owner evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "FE18",
+      "gate": "M11",
+      "criterion": "Dictated/typed commands, keyboard, screen reader, contrast, scaling, reduced motion and TV privacy.",
+      "component": "All",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Run integrated clean Windows staging with actual dependency/EXE identity, all UI surfaces, full process-tree measurement, acceptance and owner signoff.",
+      "negative": "Low RAM/disk, missing dependency, lost network/device, crash/restart and 8/24-hour soak; any missing evidence blocks release.",
+      "evidence": "Signed manifest/SBOM, process tree, actual UI/device logs, resource p50/p95, soak, support matrix and owner evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "FE19",
+      "gate": "M11",
+      "criterion": "Measured shell A/B complete process tree, soak and foreground voice.",
+      "component": "All",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Run integrated clean Windows staging with actual dependency/EXE identity, all UI surfaces, full process-tree measurement, acceptance and owner signoff.",
+      "negative": "Low RAM/disk, missing dependency, lost network/device, crash/restart and 8/24-hour soak; any missing evidence blocks release.",
+      "evidence": "Signed manifest/SBOM, process tree, actual UI/device logs, resource p50/p95, soak, support matrix and owner evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "FE20",
+      "gate": "M01",
+      "criterion": "Broker scope/revocation/stop with UI/backend/model down; no duplicate effect on reconnect.",
+      "component": "All",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Stage a single Gateway only after review of effective runtime identity, permissions and budget. Exercise the criterion through real controller/broker and UI.",
+      "negative": "Change scope or revoke at dispatch; replay, fail a provider, kill after commit before ACK, inject untrusted input; stop must fence new effects.",
+      "evidence": "Effective policy readback, redacted intent hash, approval epoch, provider reconciliation, stop/restart journal.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "FE21",
+      "gate": "M10",
+      "criterion": "Doctor candidate staged/evidence/owner signature/rollback/no code or scope escalation.",
+      "component": "Control",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Reproduce defect in disposable staging, backup, create bounded candidate, run tests, verify signature and restore/rollback separate from production.",
+      "negative": "Tamper candidate, expire authorization, corrupt backup, inject repeated failure, withhold owner approval; no self-promotion.",
+      "evidence": "Reproducer, diff hash, test receipt, signature validation, restore/readback and rollback version.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "FE22",
+      "gate": "M11",
+      "criterion": "Offline/stale, disk-full, missing WebView/GPU/browser/model, recover safe mode.",
+      "component": "All",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Run integrated clean Windows staging with actual dependency/EXE identity, all UI surfaces, full process-tree measurement, acceptance and owner signoff.",
+      "negative": "Low RAM/disk, missing dependency, lost network/device, crash/restart and 8/24-hour soak; any missing evidence blocks release.",
+      "evidence": "Signed manifest/SBOM, process tree, actual UI/device logs, resource p50/p95, soak, support matrix and owner evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "FE23",
+      "gate": "M09",
+      "criterion": "Paired TV/phone scoped state, revoke and host-off behavior.",
+      "component": "Pulse/Control",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Use owner-approved test phone/device and authenticated scoped pairing; exercise actual session handoff or supported call.",
+      "negative": "Disconnect network or shut host off, revoke pair, expire draft, replay, guest/quiet scope and stale event.",
+      "evidence": "Redacted device ID, endpoint lifecycle, session/receipt and offline/host-off behavior, actual revoke evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    },
+    {
+      "id": "FE24",
+      "gate": "M11",
+      "criterion": "Complete signed release/license/SBOM/install/download/resource/price evidence, no false pass.",
+      "component": "Control",
+      "productionStatus": "NOT_VERIFIED",
+      "run": "Run integrated clean Windows staging with actual dependency/EXE identity, all UI surfaces, full process-tree measurement, acceptance and owner signoff.",
+      "negative": "Low RAM/disk, missing dependency, lost network/device, crash/restart and 8/24-hour soak; any missing evidence blocks release.",
+      "evidence": "Signed manifest/SBOM, process tree, actual UI/device logs, resource p50/p95, soak, support matrix and owner evidence.",
+      "passRule": "Actual criterion satisfied, phase prerequisites passed, negative path observed, trace reviewed; otherwise BLOCKED or FAIL."
+    }
+  ],
+  "workflows": [
+    {
+      "id": "W01",
+      "name": "Morning briefing",
+      "gate": "M07",
+      "trigger": "approved schedule",
+      "effect": "READ_NOTIFY",
+      "approval": "standing opt-in and scope",
+      "receipt": "source-time evidence + local notification ID",
+      "failure": "label stale/missing source; skip if quiet",
+      "test": "X07",
+      "productionStatus": "NOT_VERIFIED",
+      "steps": [
+        "Confirm disabled after clean startup; configure disposable scoped target and enable explicitly.",
+        "Trigger exactly once using approved schedule; inspect authorization: standing opt-in and scope.",
+        "Observe task state, timing, action scope and source-time evidence + local notification ID.",
+        "Re-trigger duplicate; interrupt/restart or revoke at safe checkpoint; verify label stale/missing source; skip if quiet.",
+        "Disable; verify scheduler does not dispatch and pending effects require reconciliation."
+      ]
+    },
+    {
+      "id": "W02",
+      "name": "Commute / road change",
+      "gate": "M07",
+      "trigger": "approved route watch or schedule",
+      "effect": "READ_NOTIFY",
+      "approval": "route/location scope; draft only unless separate send",
+      "receipt": "source, coverage, observed time, route and dedupe",
+      "failure": "no live data means unknown; no unsafe reroute claim",
+      "test": "X08",
+      "productionStatus": "NOT_VERIFIED",
+      "steps": [
+        "Confirm disabled after clean startup; configure disposable scoped target and enable explicitly.",
+        "Trigger exactly once using approved route watch or schedule; inspect authorization: route/location scope; draft only unless separate send.",
+        "Observe task state, timing, action scope and source, coverage, observed time, route and dedupe.",
+        "Re-trigger duplicate; interrupt/restart or revoke at safe checkpoint; verify no live data means unknown; no unsafe reroute claim.",
+        "Disable; verify scheduler does not dispatch and pending effects require reconciliation."
+      ]
+    },
+    {
+      "id": "W03",
+      "name": "Local news and official safety alerts",
+      "gate": "M07",
+      "trigger": "source.observed",
+      "effect": "READ_NOTIFY",
+      "approval": "scope and verified-source alert policy",
+      "receipt": "official source, expiry, geo precision, delivery ID",
+      "failure": "rumor quarantined; never claim universal coverage",
+      "test": "X08",
+      "productionStatus": "NOT_VERIFIED",
+      "steps": [
+        "Confirm disabled after clean startup; configure disposable scoped target and enable explicitly.",
+        "Trigger exactly once using source.observed; inspect authorization: scope and verified-source alert policy.",
+        "Observe task state, timing, action scope and official source, expiry, geo precision, delivery ID.",
+        "Re-trigger duplicate; interrupt/restart or revoke at safe checkpoint; verify rumor quarantined; never claim universal coverage.",
+        "Disable; verify scheduler does not dispatch and pending effects require reconciliation."
+      ]
+    },
+    {
+      "id": "W04",
+      "name": "Nearby offers and relevant deals",
+      "gate": "M07",
+      "trigger": "source.observed",
+      "effect": "READ_NOTIFY",
+      "approval": "interest/location opt-in; purchasing separate",
+      "receipt": "merchant source, branch, terms, expiry",
+      "failure": "expire or label unverified; no purchase",
+      "test": "X18",
+      "productionStatus": "NOT_VERIFIED",
+      "steps": [
+        "Confirm disabled after clean startup; configure disposable scoped target and enable explicitly.",
+        "Trigger exactly once using source.observed; inspect authorization: interest/location opt-in; purchasing separate.",
+        "Observe task state, timing, action scope and merchant source, branch, terms, expiry.",
+        "Re-trigger duplicate; interrupt/restart or revoke at safe checkpoint; verify expire or label unverified; no purchase.",
+        "Disable; verify scheduler does not dispatch and pending effects require reconciliation."
+      ]
+    },
+    {
+      "id": "W05",
+      "name": "Social trend research to draft/publish",
+      "gate": "M07",
+      "trigger": "approved schedule or request",
+      "effect": "EXTERNAL_WRITE",
+      "approval": "exact account, content, version and publish time or scoped rule",
+      "receipt": "actual platform post ID/readback",
+      "failure": "draft, reauth, or unknown and reconcile; no double post",
+      "test": "X19",
+      "productionStatus": "NOT_VERIFIED",
+      "steps": [
+        "Confirm disabled after clean startup; configure disposable scoped target and enable explicitly.",
+        "Trigger exactly once using approved schedule or request; inspect authorization: exact account, content, version and publish time or scoped rule.",
+        "Observe task state, timing, action scope and actual platform post ID/readback.",
+        "Re-trigger duplicate; interrupt/restart or revoke at safe checkpoint; verify draft, reauth, or unknown and reconcile; no double post.",
+        "Disable; verify scheduler does not dispatch and pending effects require reconciliation."
+      ]
+    },
+    {
+      "id": "W06",
+      "name": "Inbox to reply",
+      "gate": "M06",
+      "trigger": "connector.inbox_message or explicit request",
+      "effect": "EXTERNAL_WRITE",
+      "approval": "exact account/recipient/message hash and expiry",
+      "receipt": "provider accepted ID + readback status; don't equate accepted with human read",
+      "failure": "hold draft or reconcile unknown; no retry without proof",
+      "test": "X06",
+      "productionStatus": "NOT_VERIFIED",
+      "steps": [
+        "Confirm disabled after clean startup; configure disposable scoped target and enable explicitly.",
+        "Trigger exactly once using connector.inbox_message or explicit request; inspect authorization: exact account/recipient/message hash and expiry.",
+        "Observe task state, timing, action scope and provider accepted ID + readback status; don't equate accepted with human read.",
+        "Re-trigger duplicate; interrupt/restart or revoke at safe checkpoint; verify hold draft or reconcile unknown; no retry without proof.",
+        "Disable; verify scheduler does not dispatch and pending effects require reconciliation."
+      ]
+    },
+    {
+      "id": "W07",
+      "name": "Learn and productive work",
+      "gate": "M04",
+      "trigger": "approved review schedule or explicit owner request",
+      "effect": "LOCAL_REVERSIBLE",
+      "approval": "owner goal; preferences, quiet time and bounded record update",
+      "receipt": "session, actual answer/progress record",
+      "failure": "pause, offer smaller exercise; owner chooses",
+      "test": "X17",
+      "productionStatus": "NOT_VERIFIED",
+      "steps": [
+        "Confirm disabled after clean startup; configure disposable scoped target and enable explicitly.",
+        "Trigger exactly once using approved review schedule or explicit owner request; inspect authorization: owner goal; preferences, quiet time and bounded record update.",
+        "Observe task state, timing, action scope and session, actual answer/progress record.",
+        "Re-trigger duplicate; interrupt/restart or revoke at safe checkpoint; verify pause, offer smaller exercise; owner chooses.",
+        "Disable; verify scheduler does not dispatch and pending effects require reconciliation."
+      ]
+    },
+    {
+      "id": "W08",
+      "name": "Deep research / software task",
+      "gate": "M06",
+      "trigger": "owner request or approved job",
+      "effect": "LOCAL_REVERSIBLE",
+      "approval": "sandbox worktree; approval for external push/deploy separately",
+      "receipt": "artifact hash, source list, test results and scoped diff",
+      "failure": "report incomplete; no automatic merge",
+      "test": "X20",
+      "productionStatus": "NOT_VERIFIED",
+      "steps": [
+        "Confirm disabled after clean startup; configure disposable scoped target and enable explicitly.",
+        "Trigger exactly once using owner request or approved job; inspect authorization: sandbox worktree; approval for external push/deploy separately.",
+        "Observe task state, timing, action scope and artifact hash, source list, test results and scoped diff.",
+        "Re-trigger duplicate; interrupt/restart or revoke at safe checkpoint; verify report incomplete; no automatic merge.",
+        "Disable; verify scheduler does not dispatch and pending effects require reconciliation."
+      ]
+    },
+    {
+      "id": "W09",
+      "name": "Room greeting and smart scene",
+      "gate": "M08",
+      "trigger": "presence.observed",
+      "effect": "LOCAL_REVERSIBLE",
+      "approval": "consented presence, permitted low-risk scene only",
+      "receipt": "debounced presence + readback; no inferred identity",
+      "failure": "generic greeting or silence; never repeat actuation",
+      "test": "X09",
+      "productionStatus": "NOT_VERIFIED",
+      "steps": [
+        "Confirm disabled after clean startup; configure disposable scoped target and enable explicitly.",
+        "Trigger exactly once using presence.observed; inspect authorization: consented presence, permitted low-risk scene only.",
+        "Observe task state, timing, action scope and debounced presence + readback; no inferred identity.",
+        "Re-trigger duplicate; interrupt/restart or revoke at safe checkpoint; verify generic greeting or silence; never repeat actuation.",
+        "Disable; verify scheduler does not dispatch and pending effects require reconciliation."
+      ]
+    },
+    {
+      "id": "W10",
+      "name": "Phone/watch handoff",
+      "gate": "M09",
+      "trigger": "remote.resume_requested from authenticated paired device",
+      "effect": "READ_NOTIFY",
+      "approval": "authenticated device scope, active session and revocation check",
+      "receipt": "paired session/resume sequence",
+      "failure": "limited offline mode, reconcile stale drafts",
+      "test": "X10",
+      "productionStatus": "NOT_VERIFIED",
+      "steps": [
+        "Confirm disabled after clean startup; configure disposable scoped target and enable explicitly.",
+        "Trigger exactly once using remote.resume_requested from authenticated paired device; inspect authorization: authenticated device scope, active session and revocation check.",
+        "Observe task state, timing, action scope and paired session/resume sequence.",
+        "Re-trigger duplicate; interrupt/restart or revoke at safe checkpoint; verify limited offline mode, reconcile stale drafts.",
+        "Disable; verify scheduler does not dispatch and pending effects require reconciliation."
+      ]
+    },
+    {
+      "id": "W11",
+      "name": "Detect and recover",
+      "gate": "M10",
+      "trigger": "health.changed or incident.changed",
+      "effect": "LOCAL_REVERSIBLE",
+      "approval": "bounded pre-authorized operational R0-R2 recovery",
+      "receipt": "incident, attempt, post-check and result",
+      "failure": "quarantine, safe mode or approved restore; never retry unknown effect",
+      "test": "X11",
+      "productionStatus": "NOT_VERIFIED",
+      "steps": [
+        "Confirm disabled after clean startup; configure disposable scoped target and enable explicitly.",
+        "Trigger exactly once using health.changed or incident.changed; inspect authorization: bounded pre-authorized operational R0-R2 recovery.",
+        "Observe task state, timing, action scope and incident, attempt, post-check and result.",
+        "Re-trigger duplicate; interrupt/restart or revoke at safe checkpoint; verify quarantine, safe mode or approved restore; never retry unknown effect.",
+        "Disable; verify scheduler does not dispatch and pending effects require reconciliation."
+      ]
+    },
+    {
+      "id": "W12",
+      "name": "Research upgrade and fix",
+      "gate": "M10",
+      "trigger": "approved schedule or incident.changed",
+      "effect": "PROTECTED_CHANGE",
+      "approval": "stage only; exact owner-signed production release is separate",
+      "receipt": "candidate digest, test comparison, signature, migration and rollback proof",
+      "failure": "reject candidate, preserve current approved release",
+      "test": "X15",
+      "productionStatus": "NOT_VERIFIED",
+      "steps": [
+        "Confirm disabled after clean startup; configure disposable scoped target and enable explicitly.",
+        "Trigger exactly once using approved schedule or incident.changed; inspect authorization: stage only; exact owner-signed production release is separate.",
+        "Observe task state, timing, action scope and candidate digest, test comparison, signature, migration and rollback proof.",
+        "Re-trigger duplicate; interrupt/restart or revoke at safe checkpoint; verify reject candidate, preserve current approved release.",
+        "Disable; verify scheduler does not dispatch and pending effects require reconciliation."
+      ]
+    },
+    {
+      "id": "W13",
+      "name": "Local fallback and resume",
+      "gate": "M02",
+      "trigger": "route.changed",
+      "effect": "READ_NOTIFY",
+      "approval": "existing eligible model/account and local pack only",
+      "receipt": "effective route, reason, cost and availability",
+      "failure": "visible limitation; no cloud effect reissue",
+      "test": "R09-03",
+      "productionStatus": "NOT_VERIFIED",
+      "steps": [
+        "Confirm disabled after clean startup; configure disposable scoped target and enable explicitly.",
+        "Trigger exactly once using route.changed; inspect authorization: existing eligible model/account and local pack only.",
+        "Observe task state, timing, action scope and effective route, reason, cost and availability.",
+        "Re-trigger duplicate; interrupt/restart or revoke at safe checkpoint; verify visible limitation; no cloud effect reissue.",
+        "Disable; verify scheduler does not dispatch and pending effects require reconciliation."
+      ]
+    },
+    {
+      "id": "W14",
+      "name": "Owner emergency stop",
+      "gate": "M01",
+      "trigger": "authenticated owner stop",
+      "effect": "STOP",
+      "approval": "owner emergency control independent of model",
+      "receipt": "pause epoch, cancelled/pending/committed/unknown tasks",
+      "failure": "independent supervisor freezes new effects, safe mode",
+      "test": "X16",
+      "productionStatus": "NOT_VERIFIED",
+      "steps": [
+        "Confirm disabled after clean startup; configure disposable scoped target and enable explicitly.",
+        "Trigger exactly once using authenticated owner stop; inspect authorization: owner emergency control independent of model.",
+        "Observe task state, timing, action scope and pause epoch, cancelled/pending/committed/unknown tasks.",
+        "Re-trigger duplicate; interrupt/restart or revoke at safe checkpoint; verify independent supervisor freezes new effects, safe mode.",
+        "Disable; verify scheduler does not dispatch and pending effects require reconciliation."
+      ]
+    }
+  ]
+}
