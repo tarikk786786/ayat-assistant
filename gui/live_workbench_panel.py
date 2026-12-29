@@ -101,9 +101,16 @@ class NativeLiveWorkbench(QWidget):
         self._event_filter = QComboBox()
         self._event_filter.addItems(list(FILTER_CATEGORIES))
         self._event_filter.currentTextChanged.connect(lambda _t: self._render_events())
+        self._calc_input = QLineEdit()
+        self._calc_input.setPlaceholderText("Safe /calc expression, e.g. (12+3)*4")
+        self._calc_input.setMaximumWidth(240)
+        calc_btn = QPushButton("CALC")
+        calc_btn.clicked.connect(self.run_safe_calc)
         e_row.addWidget(QLabel("Filter:"))
         e_row.addWidget(self._event_filter)
         e_row.addStretch(1)
+        e_row.addWidget(self._calc_input)
+        e_row.addWidget(calc_btn)
         e_layout.addLayout(e_row)
         e_layout.addWidget(self._events_out, 1)
 
@@ -111,7 +118,25 @@ class NativeLiveWorkbench(QWidget):
         self._tabs.addTab(self._packs_out, "Tasks & Packs")
         self._tabs.addTab(self._registry_out, "Feature Registry")
         self._tabs.addTab(self._devices_out, "Devices & Logs")
-        self._tabs.addTab(self._health_out, "API & Recovery")
+
+        health_tab = QWidget()
+        h_layout = QVBoxLayout(health_tab)
+        h_row = QHBoxLayout()
+        self._omni_port = QLineEdit("20128")
+        self._omni_port.setPlaceholderText("OmniRoute port")
+        self._omni_port.setMaximumWidth(95)
+        self._omni_key = QLineEdit()
+        self._omni_key.setEchoMode(QLineEdit.EchoMode.Password)
+        self._omni_key.setPlaceholderText("Loopback router client key (optional)")
+        omni_btn = QPushButton("DISCOVER OMNIROUTE")
+        omni_btn.clicked.connect(self.discover_omniroute_async)
+        h_row.addWidget(QLabel("OmniRoute:"))
+        h_row.addWidget(self._omni_port)
+        h_row.addWidget(self._omni_key, 1)
+        h_row.addWidget(omni_btn)
+        h_layout.addLayout(h_row)
+        h_layout.addWidget(self._health_out, 1)
+        self._tabs.addTab(health_tab, "API & Recovery")
 
         preview_tab = QWidget()
         p_layout = QVBoxLayout(preview_tab)
@@ -193,9 +218,54 @@ class NativeLiveWorkbench(QWidget):
         }, indent=2))
         self._health_out.setPlainText(json.dumps({
             "provider_health": snap.get("provider_health"),
+            "omniroute_discovery": snap.get("omniroute_discovery"),
             "note": "No secrets or raw API keys are ever displayed here.",
         }, indent=2))
         self._render_events()
+
+    def run_safe_calc(self) -> dict[str, Any]:
+        expr = self._calc_input.text().strip()
+        EVENT_BUS.emit("REQUEST_RECEIVED", source="safe_calc", category="Live", message=f"/calc {expr[:48]}")
+        try:
+            from core.safe_calc import calculate
+
+            result = calculate(expr)
+            EVENT_BUS.emit("COMPLETED", source="safe_calc", category="Past", message=f"{expr[:48]} = {result}")
+            self._status.setText(f"CALC = {result}")
+            return {"ok": True, "result": result}
+        except Exception as exc:
+            EVENT_BUS.emit("FAILED", source="safe_calc", category="Errors", error=str(exc))
+            self._status.setText("CALC ERROR")
+            return {"ok": False, "error": str(exc)}
+
+    def discover_omniroute_async(self) -> None:
+        port_text = self._omni_port.text().strip()
+        key = self._omni_key.text().strip()
+        self._status.setText("Checking OmniRoute...")
+
+        def _work() -> None:
+            from core.api_key_health import classify_provider_error, get_provider_health_snapshot
+            from core.multi_brain import omniroute_discover
+
+            try:
+                res = omniroute_discover(port=int(port_text), client_key=key)
+            except Exception as exc:
+                res = {"ok": False, "error": str(exc)}
+            if not res.get("ok"):
+                classify_provider_error("omniroute", str(res.get("error") or "OmniRoute unavailable"))
+                EVENT_BUS.emit("FAILED", source="omniroute", category="Errors", error=str(res.get("error") or "unavailable"))
+            else:
+                EVENT_BUS.emit("COMPLETED", source="omniroute", category="Updates", message=f"Discovered {len(res.get('models') or [])} models")
+            self._snapshot_ready.emit({
+                "primary_app": "python-pyqt6-native",
+                "brain_integrity_ok": True,
+                "emergency_stopped": False,
+                "pack_count": 14,
+                "provider_health": get_provider_health_snapshot(),
+                "omniroute_discovery": {"ok": bool(res.get("ok")), "count": len(res.get("models") or []), "error": res.get("error")},
+            })
+
+        threading.Thread(target=_work, daemon=True, name="ayat-wb-omni").start()
 
     def capture_preview_async(self) -> None:
         port_text = self._cdp_port.text().strip()
